@@ -406,6 +406,8 @@ STRINGS = {
     "app.of": "{spent} من {limit}",
     "app.over_budget": "تجاوزت ميزانية {label}: {used}",
     "app.near_budget": "استهلكت {percent}% من ميزانية {label} ({used})",
+    "app.banner_over": "⚠️ تجاوزت ميزانية {name} ({percent}% مستخدمة)",
+    "app.banner_near": "⚠️ استهلكت {percent}% من ميزانية {name}",
     "app.history": "السجل",
     "app.type": "النوع",
     "app.all": "الكل",

@@ -140,6 +140,18 @@
     window.open(url, "_blank", "noopener");
   }
 
+  // A banner for every budget at 80% or more (the biggest first, at most three).
+  function budgetBanner(budgets) {
+    const hot = (budgets || []).filter((b) => b.limit_minor && b.spent_minor / b.limit_minor >= 0.8)
+      .sort((a, b) => b.spent_minor / b.limit_minor - a.spent_minor / a.limit_minor).slice(0, 3);
+    if (!hot.length) return null;
+    return h("div", { class: "banner", role: "alert" }, hot.map((b) => {
+      const pct = Math.round((b.spent_minor / b.limit_minor) * 100);
+      const name = b.label.replace(/^[^\p{L}\p{N}]+/u, "");   // the name without its emoji
+      return h("div", {}, T(pct > 100 ? "banner_over" : "banner_near", { name, percent: pct }));
+    }));
+  }
+
   // ---------------------------------------------------------------- API
   class ApiError extends Error {
     constructor(status, body) {
@@ -310,6 +322,7 @@
 
     return h("div", {}, seg, quickForm, stats,
       h("h2", {}, T("spending_by_category")), spending,
+      budgetBanner(withLimits) ? h("div", { style: "margin-top:20px" }, budgetBanner(withLimits)) : null,
       h("h2", {}, T("budgets_this_month")), budgetList,
       h("h2", {}, T("account_balances")), accounts);
   }
@@ -382,8 +395,10 @@
     const select = (name, label, options) => h("select", { class: "input", "aria-label": label,
       onchange: (e) => { filters[name] = e.target.value; go("transactions"); } },
       h("option", { value: "" }, label), options.map((o) => h("option", { value: o.key, selected: filters[name] === o.key }, o.label)));
-    const date = (name, label) => h("input", { class: "input", type: "date", value: filters[name], "aria-label": label, title: label,
-      onchange: (e) => { filters[name] = e.target.value; go("transactions"); } });
+    const date = (name, label) => h("label", { class: "date-field" + (filters[name] ? " filled" : "") },
+      h("input", { class: "input", type: "date", value: filters[name], "aria-label": label, title: label,
+        onchange: (e) => { filters[name] = e.target.value; go("transactions"); } }),
+      h("span", { class: "date-placeholder" }, label));
 
     const filterBox = h("div", { class: "filters" },
       search, select("category", T("all_categories"), cats),
@@ -621,9 +636,11 @@
   async function viewBudgets() {
     const data = await api("/api/budgets");
     const list = h("div", { class: "list" });
+    const banner = h("div");
     let open = null;
 
     function draw() {
+      banner.replaceChildren(...[budgetBanner(data.budgets)].filter(Boolean));
       list.replaceChildren(...data.budgets.map((b) => {
         const head = h("button", { class: "row", onclick: () => { open = open === b.category ? null : b.category; draw(); } },
           h("span", { class: "main" },
@@ -655,7 +672,7 @@
     }
     draw();
     return h("div", {}, h("h1", {}, T("budgets")),
-      h("p", { class: "hint" }, T("budgets_hint")), list);
+      h("p", { class: "hint" }, T("budgets_hint")), banner, list);
   }
 
   // ---------------------------------------------------------------- Accounts

@@ -650,6 +650,8 @@ EN.update({
     "app.of": "{spent} of {limit}",
     "app.over_budget": "Over budget on {label}: {used}",
     "app.near_budget": "{percent}% of your {label} budget used ({used})",
+    "app.banner_over": "⚠️ You're over your {name} budget ({percent}% used)",
+    "app.banner_near": "⚠️ You've used {percent}% of your {name} budget",
     "app.history": "History",
     "app.type": "Type",
     "app.all": "All",
