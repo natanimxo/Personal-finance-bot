@@ -91,6 +91,37 @@ channels are never checked. The admin account is never checked. `/gate_schedule`
 lists the next periods with dates. To change the list: forward a post from a
 channel to the bot and reply to it with `/gate_add`; `/gate_remove n` takes one out.
 
+## 4c. The gate checks itself (alerts and what to do)
+
+A broken join link must never lock users out, so the gate **fails open**: when the current
+channel can't be joined (the bot isn't an admin there, lacks "Invite users via link", or no
+working invite link can be made) everybody goes through, you get an alert, and the gate comes
+back by itself once it works again. This applies to the bot and to the Mini App.
+
+Checked **every hour, at startup and on `/gate_on`**, for the current channel and the next
+one: the bot is an admin with "Invite users via link", and the stored link is permanent (no
+expiry, no member limit, no join requests, not revoked). A bad link is revoked and a new one
+made without bothering you. You are alerted only when something **changes**.
+
+| Alert | What it means | What to do |
+| --- | --- | --- |
+| `❌ Join link broken in X: <reason> — gate paused` | The **current** channel can't be joined; users are let through until it's fixed. Reasons: the bot is not an admin / lacks the invite right / was removed / no working link could be made | Make the bot an admin of X with "Invite users via link" (channel → Administrators), then wait for `✅ Fixed` (it re-checks every few minutes while a user is waiting, and every hour). `/gate_test` shows the link's state |
+| `❌ Join link broken in X (next in the rotation)` | The **next** channel isn't ready. The gate keeps running | Fix it before the switch (see the switch alerts below) |
+| `✅ Fixed: the join link in X works again` | The problem went away; the gate is back | Nothing |
+| `⚠️ The channel switches to X in N day(s) and it isn't ready` | From 3 days before a switch, daily, while the next channel is broken | Fix X. If it's still broken on the switch day, everyone stays on the current channel |
+| `⏸ The new period started but X isn't ready … stays on Y` | Switch day, X broken: the gate did **not** switch. After that day, a broken X just pauses the gate | Fix X; the switch happens by itself within the hour |
+| `⚠️ Nobody is getting through the gate` | In the last 2 hours at least 10 people saw the join screen and none got in (at most one alert per 6 hours) | `/gate_test`, tap Join yourself, check the link and the channel |
+| Bot removed / no longer an admin / lost the invite right (instant) | Telegram told the bot its own status changed in a gate channel | Give the rights back; the gate fails open for that channel meanwhile |
+
+`/gate_test` (admin only) sends you exactly what a blocked user sees, with the real buttons
+(nothing is counted in the numbers), plus the link, whether it is valid, and whether the gate
+is running or paused. `/gate_links` re-checks and repairs every channel's link now.
+
+**Deploys run the whole test suite first.** The Dockerfile has a test stage: if any test
+fails, the build fails and Railway keeps the version that is running. (The browser test of the
+Join button needs Playwright, so it runs on GitHub, in `.github/workflows/tests.yml`, and
+locally.)
+
 ## 5. Health check and replicas
 
 These come from `railway.json`: health check path `/healthz`, **1 replica**

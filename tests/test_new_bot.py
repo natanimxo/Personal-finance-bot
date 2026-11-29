@@ -80,7 +80,7 @@ def test_every_registered_command_is_in_the_list():
     source = (ROOT / "app" / "bot" / "conversations.py").read_text(encoding="utf-8")
     registered = set(re.findall(r'CommandHandler\("(\w+)"', source))
     registered |= {"gate_add", "gate_remove", "gate_list", "gate_status", "gate_stats", "gate_schedule", "gate_on",
-                   "gate_off", "gate_links"}
+                   "gate_off", "gate_links", "gate_test"}
     assert registered - {"restore"} <= set(commands.USER_COMMANDS + commands.ADMIN_COMMANDS)
 
 

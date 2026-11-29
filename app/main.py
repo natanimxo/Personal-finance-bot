@@ -48,6 +48,8 @@ def build_application(request=None, flow_timeout: int = FLOW_TIMEOUT) -> Applica
     from app.bot.recurring_ui import recurring_job
     app.job_queue.run_repeating(recurring_job, interval=HOUR, first=next_hour() + timedelta(minutes=1), name="recurring")
     app.job_queue.run_daily(daily_backup_job, time=BACKUP_TIME, name="daily_backup")
+    from app.bot.gate_health import health_job
+    app.job_queue.run_repeating(health_job, interval=HOUR, first=next_hour() + timedelta(minutes=2), name="gate_health")
     return app
 
 

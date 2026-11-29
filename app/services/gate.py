@@ -218,9 +218,23 @@ def period_at(n: int, now: datetime = None, listed=None):
     return Position(n, channel, days_left, starts, ends, following)
 
 
+HOLD_HOURS = 24      # on the day a period switches, a broken new channel is not switched to
+
+
 def current(now: datetime = None):
-    """The period everyone is in now, or None (no channels)."""
-    return period_at(period_number(now), now)
+    """The period everyone is in now, or None (no channels).
+
+    On the day a period switches, if the new channel isn't ready (the health check found its join
+    link broken) and the previous channel is, everyone stays on the previous channel instead of
+    being sent to a broken one. After that day a broken channel just pauses the gate (users are let
+    through, see check_access)."""
+    n = period_number(now)
+    pos = period_at(n, now)
+    if pos and n > 0 and (now or _now()) - pos.starts_at < timedelta(hours=HOLD_HOURS)             and not channel_ready(pos.channel.chat_id):
+        before = period_at(n - 1, now)
+        if before and before.channel.chat_id != pos.channel.chat_id and channel_ready(before.channel.chat_id):
+            return before
+    return pos
 
 
 def upcoming(count: int = 6, now: datetime = None):
@@ -240,6 +254,49 @@ def position(user_id: int, now: datetime = None):
 def required_channel(user_id: int, now: datetime = None):
     found = position(user_id, now)
     return found.channel if found else None
+
+
+# --- health of each channel's join link: "ok", or the reason it is broken -----------------------------
+def health(chat_id: int):
+    """"ok", the reason the channel can't be used, or None when it was never checked."""
+    return _setting(f"health:{chat_id}")
+
+
+def set_health(chat_id: int, value: str):
+    """Store "ok" or a reason; returns what was stored before (None if never)."""
+    before = health(chat_id)
+    with get_conn() as conn:
+        conn.execute("INSERT INTO gate_settings (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (f"health:{chat_id}", value))
+    return before
+
+
+def channel_ready(chat_id: int) -> bool:
+    """False only when a check found the channel's join link broken. Never checked = ready."""
+    return health(chat_id) in (None, "ok")
+
+
+def last_alert(key: str):
+    """When an alert called `key` was last sent (a datetime), or None."""
+    value = _setting(f"alert:{key}")
+    return datetime.fromisoformat(value).replace(tzinfo=timezone.utc) if value else None
+
+
+def note_alert(key: str, now: datetime = None):
+    with get_conn() as conn:
+        conn.execute("INSERT INTO gate_settings (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (f"alert:{key}", _stamp(now)))
+
+
+def recent_flow(hours: int = 2, now: datetime = None) -> tuple:
+    """(users shown the join screen, users who got through by joining) in the last `hours`."""
+    since = _stamp((now or _now()) - timedelta(hours=hours))
+    with get_conn() as conn:
+        shown = conn.execute("SELECT COUNT(DISTINCT user_id) FROM gate_events WHERE event = 'shown' AND at >= ?",
+                             (since,)).fetchone()[0]
+        passed = conn.execute("SELECT COUNT(DISTINCT user_id) FROM gate_events "
+                              "WHERE event IN ('joined_via_bot', 'rejoined') AND at >= ?", (since,)).fetchone()[0]
+    return shown, passed
 
 
 # --- what happened: per-period state and events -----------------------------------------------------

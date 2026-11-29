@@ -234,6 +234,17 @@ class Harness:
                   "new_chat_member": member_payload(new, new == "member", user)}
         return await self._process({"update_id": n, "chat_member": change})
 
+    async def bot_status(self, chat_id: int, old: str, new: str, can_invite: bool = True):
+        """A my_chat_member update: the bot's own status in a channel changed from `old` to `new`."""
+        n = self._next()
+        bot = {"id": 1, "is_bot": True, "first_name": "Bot", "username": "bot"}
+        new_member = member_payload(new, new == "member", bot)
+        if new == "administrator":
+            new_member["can_invite_users"] = can_invite
+        change = {"chat": {"id": chat_id, "type": "channel", "title": f"Title of {chat_id}"}, "from": USER, "date": 0,
+                  "old_chat_member": member_payload(old, old == "member", bot), "new_chat_member": new_member}
+        return await self._process({"update_id": n, "my_chat_member": change})
+
     async def tap(self, data):
         n = self._next()
         return await self._process({"update_id": n, "callback_query": {
