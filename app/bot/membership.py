@@ -102,14 +102,20 @@ async def check_access(bot, user_id: int, live: bool = False):
     if pos is None:
         return True, None
     key = (user_id, pos.channel.chat_id)
+    from app.bot import gate_health
+
+    # Fail open: a channel whose join link is broken (found by the health check, or just now) never blocks anyone.
+    if not await db_call(gate.channel_ready, pos.channel.chat_id) and not await gate_health.retry_if_due(bot, pos.channel):
+        logger.warning("Channel gate paused for %s: letting user %s through", pos.channel.chat_id, user_id)
+        return True, None
     if not live and membership_cache.fresh(key):
         return True, pos
     try:
         member = await bot.get_chat_member(pos.channel.chat_id, user_id)
     except Exception as e:
         if any(text in str(e).lower() for text in NOT_ADMIN_ERRORS):
-            await _alert(bot, "not_admin", [pos.channel.chat_id])
-            return True, pos   # our setup problem, not the user's
+            await gate_health.mark_broken(bot, pos.channel, t("gate.reason_not_admin"))
+            return True, None   # our setup problem, not the user's
         fallback = membership_cache.last_known(key)
         logger.warning(f"Membership check in {pos.channel.chat_id} failed for {user_id}: {e}; "
                        f"using the last known result ({fallback})")
@@ -117,6 +123,10 @@ async def check_access(bot, user_id: int, live: bool = False):
     joined = counts_as_joined(member)
     membership_cache.store(key, joined)
     await db_call(gate.observe, user_id, pos, joined)
+    if not joined and not await ensure_invite_link(bot, pos.channel):
+        # Not in the channel, and no working link to give them: don't lock them out.
+        await gate_health.mark_broken(bot, pos.channel, t("gate.reason_link"))
+        return True, None
     return joined, pos
 
 
@@ -213,6 +223,17 @@ async def ensure_invite_link(bot, channel, force: bool = False):
     return link.invite_link
 
 
+async def inspect_link(bot, channel):
+    """Read-only look at the stored link: {"link", "state"}, state "ok", the problem, or why it can't be read."""
+    if not channel.invite_link:
+        return {"link": None, "state": "no link stored"}
+    try:
+        link = await bot.edit_chat_invite_link(channel.chat_id, channel.invite_link, name=gate.INVITE_LINK_NAME)
+    except Exception as e:
+        return {"link": channel.invite_link, "state": f"Telegram says: {e}"}
+    return {"link": channel.invite_link, "state": link_problem(link) or "ok"}
+
+
 async def public_link(bot, chat_id: int):
     """https://t.me/<username> for a public channel: it never expires or gets revoked.
     None for a private channel (or when Telegram doesn't answer)."""
@@ -259,6 +280,11 @@ async def check_channels(bot):
     return rows
 
 
+def _health_covered():
+    raw = gate.period_at(gate.period_number())
+    return {c.chat_id for c in (raw.channel, raw.next_channel) if c} if raw else set()
+
+
 async def prepare(bot):
     """When the gate is turned on, and at startup while it is on: check the bot is an
     admin with the "Invite users via link" right in every channel, make sure each has
@@ -267,8 +293,10 @@ async def prepare(bot):
     for row in rows:
         row["link"] = (await ensure_invite_link(bot, row["channel"], force=True)
                        if row["admin"] and row["can_invite"] else None)
-    not_admin = [r["channel"].chat_id for r in rows if r["admin"] is not True]
-    no_invite = [r["channel"].chat_id for r in rows if r["admin"] is True and not r["link"]]
+    covered = await db_call(_health_covered)   # the current and next channel are reported by gate_health
+    not_admin = [r["channel"].chat_id for r in rows if r["admin"] is not True and r["channel"].chat_id not in covered]
+    no_invite = [r["channel"].chat_id for r in rows
+                 if r["admin"] is True and not r["link"] and r["channel"].chat_id not in covered]
     for kind, ids in (("not_admin", not_admin), ("no_invite", no_invite)):
         _alerted.difference_update((kind, c) for c in ids)   # an explicit check always reports
         await _alert(bot, kind, ids)
@@ -284,6 +312,8 @@ async def startup_check(bot):
         logger.info("Channel gate: off")
         return
     rows = await prepare(bot)
+    from app.bot import gate_health
+    await gate_health.check_all(bot)
     logger.info("Channel gate: on, %d channel(s), all ready: %s", len(rows),
                 all(r["admin"] and r["link"] for r in rows))
 
@@ -337,8 +367,8 @@ async def track_activity(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 # Gate
 # ---------------------------------------------------------------------------
-async def join_screen(bot, user_id: int, pos):
-    """(text, keyboard) for the join screen, and records that it was shown."""
+async def join_screen(bot, user_id: int, pos, record: bool = True):
+    """(text, keyboard) for the join screen, and records that it was shown (not for a test)."""
     title = await channel_title(bot, pos.channel)
     left = await db_call(gate.has_left, user_id, pos)
     # Only the channel's name ever reaches users: nothing about how the gate works.
@@ -350,7 +380,8 @@ async def join_screen(bot, user_id: int, pos):
     else:
         await _alert(bot, "no_invite", [pos.channel.chat_id])
     buttons.append([InlineKeyboardButton(t("gate.subscribed"), callback_data="recheck_sub")])
-    await db_call(gate.record_shown, user_id, pos)
+    if record:
+        await db_call(gate.record_shown, user_id, pos)
     return text, InlineKeyboardMarkup(buttons)
 
 

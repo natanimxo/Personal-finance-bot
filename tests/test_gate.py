@@ -3,6 +3,7 @@ schedule shared by every user (no free period): each 30-day period has one
 channel, starting from the start channel and going round the list. Users must
 stay in the current channel; one stored invite link per channel; events counted
 per channel and global period."""
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -352,10 +353,10 @@ def test_without_the_invite_right_no_join_button_and_an_alert(three, monkeypatch
             alerts = [p["text"] for e, p in h.request.sent if e == "sendMessage" and "Invite users via link" in p["text"]]
             assert len(alerts) == 1 and str(ONE) in alerts[0]
 
-            h.request.member_status = "left"
+            h.request.member_status = "left"                       # no link can be made: the gate fails open
             out = await h.text(BTN_HISTORY)
-            assert "Welcome to Wallet Buddy" in out.texts[0]
-            assert [b["text"] for b in out.buttons()] == ["✅ I've joined"]
+            assert "Welcome to Wallet Buddy" not in out.texts[0]
+            assert gate.health(ONE) not in (None, "ok")            # and the channel is marked paused
 
     run(scenario())
 
@@ -627,19 +628,6 @@ def test_the_join_button_checks_the_link_again_and_never_hands_out_a_bad_one(thr
     run(scenario())
 
 
-def test_a_public_channel_falls_back_to_its_public_link_when_no_invite_link_can_be_made(three):
-    async def scenario():
-        async with Harness() as h:
-            gate.store_invite_link(ONE, None)
-            h.request.no_invite_in.add(str(ONE))
-            h.request.usernames[str(ONE)] = "we_talk_a_lot3"
-            h.request.member_status = "left"
-            out = await h.text(BTN_HISTORY)
-            assert out.buttons()[0]["url"] == "https://t.me/we_talk_a_lot3"
-
-    run(scenario())
-
-
 def test_gate_links_command_replaces_bad_links_and_reports(three, monkeypatch):
     monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
 
@@ -672,5 +660,228 @@ def test_the_mini_app_join_details_carry_a_working_link(three):
             pos = gate.position(1234)
             details = await membership.join_details(h.app.bot, 1234, pos)
             assert details["join_link"] and details["join_link"] != stored
+
+    run(scenario())
+
+
+# --- the gate checks itself: fail open, health checks, alerts ---------------------------------------------------
+from app.bot import gate_health  # noqa: E402
+
+
+def alerts(h):
+    return [p["text"] for e, p in h.request.calls if e == "sendMessage" and int(p["chat_id"]) == ADMIN]
+
+
+def test_no_working_link_means_users_go_through_and_the_admin_is_told_once(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            h.request.member_status = "left"
+            h.request.no_invite_in = {str(ONE)}                        # the bot lost the invite right
+            gate.store_invite_link(ONE, None)
+            for _ in range(3):                                         # three visits: nobody is stopped
+                allowed, pos = await membership.check_access(h.app.bot, 77, live=True)
+                assert allowed is True and pos is None
+            broken = [a for a in alerts(h) if "Join link broken" in a]
+            assert len(broken) == 1 and "gate paused" in broken[0] and f"Title of {ONE}" in broken[0]
+            assert gate.channel_ready(ONE) is False
+
+            h.request.no_invite_in = set()                             # fixed: the gate comes back by itself
+            gate_health._last_try.clear()
+            allowed, pos = await membership.check_access(h.app.bot, 77, live=True)
+            assert allowed is False and pos.channel.chat_id == ONE
+            assert [a for a in alerts(h) if "Fixed" in a] and gate.channel_ready(ONE)
+
+    run(scenario())
+
+
+def test_the_mini_app_also_fails_open(three, monkeypatch):
+    from app.web.auth import make_init_data
+    from app.web.server import create_app
+
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "x" * 32)
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://example.test")
+    harness = Harness()
+    head = {"Authorization": "tma " + make_init_data({"id": 8}, config.BOT_TOKEN)}
+    with TestClient(create_app(application=harness.app)) as client:
+        harness.request.member_status = "left"
+        assert client.get("/api/me", headers=head).status_code == 403          # working link: gated
+        harness.request.revoked.add(LINKS[ONE])
+        harness.request.no_invite_in = {str(ONE)}                              # link gone and can't be remade
+        membership._link_checked.clear()
+        assert client.get("/api/me", headers=head).status_code == 200          # fails open
+        harness.request.no_invite_in = set()
+        gate_health._last_try.clear()
+        assert client.get("/api/me", headers=head).status_code == 403          # and resumes
+
+
+def test_the_hourly_check_repairs_a_revoked_link_quietly_and_alerts_only_on_changes(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            bot = h.app.bot
+            h.request.revoked.add(LINKS[ONE])                          # revoked behind our back
+            await gate_health.check_all(bot)
+            assert gate.channels()[0].invite_link != LINKS[ONE] and alerts(h) == []
+
+            h.request.bot_admin_in = {str(ONE)}                        # the NEXT channel (TWO) loses the bot
+            await gate_health.check_all(bot)
+            await gate_health.check_all(bot)                           # again: no second alert
+            assert len(alerts(h)) == 1 and "next in the rotation" in alerts(h)[0] and f"Title of {TWO}" in alerts(h)[0]
+
+            h.request.bot_admin_in = None                              # fixed
+            await gate_health.check_all(bot)
+            await gate_health.check_all(bot)
+            assert len(alerts(h)) == 2 and "Fixed" in alerts(h)[1]
+
+    run(scenario())
+
+
+def test_health_check_runs_at_startup_and_on_gate_on(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            h.request.link_flags[LINKS[ONE]] = {"member_limit": 3}
+            await membership.startup_check(h.app.bot)
+            assert gate.channels()[0].invite_link != LINKS[ONE]
+            bad = gate.channels()[0].invite_link
+            h.request.link_flags[bad] = {"creates_join_request": True}
+            await admin_says(h, "/gate_on")
+            assert gate.channels()[0].invite_link != bad
+
+    run(scenario())
+
+
+def test_the_bot_losing_its_rights_alerts_at_once_and_fails_open(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            h.request.member_status = "left"
+            assert (await membership.check_access(h.app.bot, 77, live=True))[0] is False
+            await h.bot_status(ONE, "administrator", "administrator", can_invite=False)
+            assert any("Invite users via link" in a and "gate paused" in a for a in alerts(h))
+            assert (await membership.check_access(h.app.bot, 77, live=True)) == (True, None)
+
+            gate_health._last_try.clear()
+            h.request.no_invite_in = set()
+            await h.bot_status(ONE, "administrator", "administrator", can_invite=True)   # right given back
+            assert any("Fixed" in a for a in alerts(h))
+            assert (await membership.check_access(h.app.bot, 77, live=True))[0] is False
+
+            await h.bot_status(ONE, "administrator", "left")                              # removed
+            assert any("removed" in a for a in alerts(h))
+            await h.bot_status(THREE, "administrator", "member")                          # a channel not in use: demoted
+            assert any("no longer an admin" in a and f"Title of {THREE}" in a for a in alerts(h))
+            before = len(alerts(h))
+            await h.bot_status(-1009999999999, "administrator", "left")                   # not a gate channel
+            assert len(alerts(h)) == before
+
+    run(scenario())
+
+
+def test_nobody_getting_through_alerts_once_every_six_hours(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+    pos = gate.current()
+    now = datetime.now(timezone.utc)
+
+    async def scenario():
+        async with Harness() as h:
+            for uid in range(100, 109):                                # nine users: not enough
+                gate.record_shown(uid, pos)
+            await gate_health.check_all(h.app.bot, now)
+            assert not any("Nobody is getting through" in a for a in alerts(h))
+            gate.record_shown(109, pos)                                # ten, none got in
+            await gate_health.check_all(h.app.bot, now)
+            await gate_health.check_all(h.app.bot, now + timedelta(hours=1))
+            assert len([a for a in alerts(h) if "Nobody is getting through" in a]) == 1
+            later = now + timedelta(hours=6, minutes=1)
+            for uid in range(300, 310):                                # ten more, still nobody
+                gate.record_shown(uid, pos, later)
+            await gate_health.check_all(h.app.bot, later)
+            assert len([a for a in alerts(h) if "Nobody is getting through" in a]) == 2
+
+    run(scenario())
+
+
+def test_ten_shown_and_one_joined_is_not_an_alarm(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+    pos = gate.current()
+    for uid in range(200, 210):
+        gate.record_shown(uid, pos)
+    gate.observe(200, pos, False)
+    gate.observe(200, pos, True)                                       # one of them joined
+
+    async def scenario():
+        async with Harness() as h:
+            await gate_health.check_all(h.app.bot)
+            assert not any("Nobody is getting through" in a for a in alerts(h))
+
+    run(scenario())
+
+
+def test_the_next_channel_is_checked_from_three_days_ahead_and_not_switched_to_when_broken(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            bot = h.app.bot
+            schedule(26)                                               # 4 days before the switch: no warning yet
+            h.request.bot_admin_in = {str(ONE)}                        # TWO (next) is broken
+            await gate_health.check_all(bot)
+            assert not any("switches to" in a for a in alerts(h))
+
+            schedule(27.5)                                             # 2.5 days left: warn, daily
+            await gate_health.check_all(bot)
+            await gate_health.check_all(bot)
+            assert len([a for a in alerts(h) if "switches to" in a]) == 1
+            assert f"Title of {TWO}" in [a for a in alerts(h) if "switches to" in a][0]
+
+            schedule(30.2)                                             # switch day, TWO still broken: stay on ONE
+            assert gate.current().channel.chat_id == ONE
+            await gate_health.check_all(bot)
+            assert [a for a in alerts(h) if "stays on" in a or "Everyone stays" in a]
+            h.request.member_status = "left"
+            allowed, pos = await membership.check_access(h.app.bot, 91, live=True)
+            assert allowed is False and pos.channel.chat_id == ONE      # still gated, on the working channel
+
+            h.request.bot_admin_in = None                              # fixed on switch day: the switch happens
+            await gate_health.check_all(bot)
+            assert gate.current().channel.chat_id == TWO
+
+            schedule(30.2)
+            h.request.bot_admin_in = {str(ONE)}
+            await gate_health.check_all(bot)
+            schedule(31.5)                                             # a day later it just pauses (fails open)
+            assert gate.current().channel.chat_id == TWO
+            allowed, pos = await membership.check_access(h.app.bot, 92, live=True)
+            assert (allowed, pos) == (True, None)
+
+    run(scenario())
+
+
+def test_gate_test_sends_the_blocked_users_message_with_real_buttons_and_the_link_status(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            shown_before = len([e for e in events() if e[2] == "shown"])
+            out = await admin_says(h, "/gate_test")
+            first = [p for e, p in out if e == "sendMessage"][0]
+            buttons = json.loads(first["reply_markup"])["inline_keyboard"] if isinstance(first["reply_markup"], str) \
+                else first["reply_markup"]["inline_keyboard"]
+            assert buttons[0][0] == {"text": f"📢 Join Title of {ONE}", "url": LINKS[ONE]}
+            assert "Welcome to Wallet Buddy" in first["text"]
+            status = out.texts[-1]
+            assert LINKS[ONE] in status and "✅ valid" in status and "Gate: running" in status
+            assert len([e for e in events() if e[2] == "shown"]) == shown_before       # a test isn't counted
+
+            h.request.link_flags[LINKS[ONE]] = {"member_limit": 5}
+            bad = (await admin_says(h, "/gate_test")).texts[-1]
+            assert "member limit" in bad                                                # the status says why
+            assert await admin_says(h, "/gate_test", user_id=UID) == []                 # admin only
 
     run(scenario())

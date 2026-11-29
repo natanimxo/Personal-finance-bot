@@ -47,7 +47,7 @@ def gate_on_with_one_channel(request, monkeypatch):
     membership._alerted.clear()
     membership._link_checked.clear()
     membership._public_names.clear()
-    if request.module.__name__.endswith(("test_gate", "test_new_bot")):
+    if request.module.__name__.endswith(("test_gate", "test_new_bot", "test_join_browser")):
         return
     channel = gate.Channel(TEST_CHANNEL, 1, "Test Channel", "https://t.me/+testInvite")
     monkeypatch.setattr(gate, "is_on", lambda: True)

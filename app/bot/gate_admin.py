@@ -5,6 +5,7 @@
     /gate_list       the rotation: order, title, id, bot admin, invite right
     /gate_on         check every channel, make the invite links, start checking
     /gate_off        stop checking
+    /gate_test       send me exactly what a blocked user sees (real buttons) plus the link's status
     /gate_links      check every join link (permanent, no limit, not revoked) and replace bad ones
     /gate_status     on / off, the current period, and per channel what the gate has done
     /gate_schedule   the current period and the next five, with dates
@@ -181,6 +182,8 @@ async def gate_on(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await db_call(gate.set_on, True)
     rows = await prepare(context.bot)
+    from app.bot.gate_health import check_all
+    await check_all(context.bot)
     text = t("gate.turned_on")
     if not rows:
         text += "\n" + t("gate.on_without_channels")
@@ -205,6 +208,29 @@ async def gate_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
             fallback = await public_link(context.bot, chat_id)
             state = t("gate.links_public", link=esc(fallback)) if fallback else t("gate.links_none")
         lines.append(t("gate.links_line", number=number, title=title, state=state))
+    await update.effective_message.reply_text("\n".join(lines))
+
+
+async def gate_test(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """What a blocked user sees, sent to the admin with the real buttons (nothing is counted),
+    then the state of the link behind it."""
+    if not is_admin(update):
+        return
+    from app.bot import membership
+    pos = await db_call(gate.current)
+    if pos is None:
+        await update.effective_message.reply_text(t("gate.list_empty"))
+        return
+    text, keyboard = await membership.join_screen(context.bot, update.effective_user.id, pos, record=False)
+    await update.effective_message.reply_text(text, reply_markup=keyboard)
+    info = await membership.inspect_link(context.bot, pos.channel)
+    admin, can_invite = await bot_rights(context.bot, pos.channel.chat_id)
+    health = await db_call(gate.health, pos.channel.chat_id) or "ok"
+    state = t("gate.test_ok") if info["state"] == "ok" else t("gate.test_bad", state=esc(info["state"]))
+    lines = [t("gate.test_title", channel=esc(await channel_title(context.bot, pos.channel))),
+             t("gate.test_link", link=esc(info["link"] or "-"), state=state),
+             t("gate.test_bot", admin=t(MARK[admin]), invite=t(MARK[can_invite])),
+             t("gate.test_health_ok") if health == "ok" else t("gate.test_health_paused", reason=esc(health))]
     await update.effective_message.reply_text("\n".join(lines))
 
 
