@@ -117,10 +117,13 @@ made without bothering you. You are alerted only when something **changes**.
 (nothing is counted in the numbers), plus the link, whether it is valid, and whether the gate
 is running or paused. `/gate_links` re-checks and repairs every channel's link now.
 
-**Deploys run the whole test suite first.** The Dockerfile has a test stage: if any test
-fails, the build fails and Railway keeps the version that is running. (The browser test of the
-Join button needs Playwright, so it runs on GitHub, in `.github/workflows/tests.yml`, and
-locally.)
+**Tests before deploys.** The whole suite (about 740 tests, including a real-browser test of
+the Join button) runs on GitHub for every push and pull request (`.github/workflows/tests.yml`).
+Railway's own build is too slow to run it (it hit the build time limit), so to make Railway
+**wait for that check and skip the deploy if it fails**, turn on **Wait for CI** in the service's
+settings (Railway dashboard, Personal-finance-bot, Settings, Deploy). Run the suite locally
+with `python -m pytest -q` (the browser test needs `pip install playwright`; it skips itself
+without it).
 
 ## 5. Health check and replicas
 
