@@ -334,5 +334,7 @@ def test_8_loud_warning_on_railway_without_volume(fresh_db, monkeypatch, caplog)
 @pytest.mark.parametrize("path", [".env", "finance_bot.db", "data/expenses.db", "expenses.db-wal",
                                   "backups/pre-migration-1.db", "app/__pycache__/x.pyc", ".pytest_cache/x"])
 def test_9_gitignore_covers(path):
+    if not os.path.exists(os.path.join(str(REPO), ".git")):
+        pytest.skip("not a git checkout (for example inside the Docker build)")
     result = subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO)
     assert result.returncode == 0, f"{path} is not ignored"

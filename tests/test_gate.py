@@ -885,3 +885,17 @@ def test_gate_test_sends_the_blocked_users_message_with_real_buttons_and_the_lin
             assert await admin_says(h, "/gate_test", user_id=UID) == []                 # admin only
 
     run(scenario())
+
+
+def test_a_paused_channel_is_rechecked_even_on_a_freshly_booted_host(three, monkeypatch):
+    """time.monotonic() starts near zero on a new machine: that must not look like "just checked"."""
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+    monkeypatch.setattr(gate_health.time, "monotonic", lambda: 12.0)
+
+    async def scenario():
+        async with Harness() as h:
+            gate.set_health(ONE, "the bot is not an admin there")        # paused earlier (by the hourly check)
+            assert await gate_health.retry_if_due(h.app.bot, gate.channels()[0]) is True
+            assert gate.channel_ready(ONE)
+
+    run(scenario())
