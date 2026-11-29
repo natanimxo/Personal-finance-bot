@@ -95,7 +95,8 @@ async def mark_broken(bot, channel, reason: str):
 async def retry_if_due(bot, channel) -> bool:
     """For a paused channel: look again (at most every few minutes). True when it is fixed."""
     now = time.monotonic()
-    if now - _last_try.get(channel.chat_id, 0) < RETRY_SECONDS:
+    last = _last_try.get(channel.chat_id)
+    if last is not None and now - last < RETRY_SECONDS:      # (monotonic time can be tiny on a freshly booted host)
         return False
     _last_try[channel.chat_id] = now
     return await check_channel(bot, channel) is None
