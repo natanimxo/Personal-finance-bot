@@ -45,6 +45,8 @@ def gate_on_with_one_channel(request, monkeypatch):
     from app.services import gate
 
     membership._alerted.clear()
+    membership._link_checked.clear()
+    membership._public_names.clear()
     if request.module.__name__.endswith(("test_gate", "test_new_bot")):
         return
     channel = gate.Channel(TEST_CHANNEL, 1, "Test Channel", "https://t.me/+testInvite")

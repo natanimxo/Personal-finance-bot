@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 USER_COMMANDS = ["start", "help", "settings", "export", "cancel"]
 ADMIN_COMMANDS = ["recap_now", "backup_now", "gate_status", "gate_list", "gate_schedule", "gate_stats", "gate_add",
-                  "gate_remove", "gate_on", "gate_off"]
+                  "gate_remove", "gate_on", "gate_off", "gate_links"]
 
 
 def _describe(names):
