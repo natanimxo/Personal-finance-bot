@@ -96,6 +96,19 @@
     return w.level === "over" ? `Over budget on ${w.label}: ${used}` : `${w.percent}% of your ${w.label} budget used (${used})`;
   }
 
+  // Opens a link. A plain <a href> to t.me often does nothing inside a Mini App, so inside Telegram a
+  // t.me link goes through openTelegramLink, then openLink; anywhere else (or if all throw) window.open.
+  function openLink(url) {
+    if (insideTelegram) {
+      const isTelegram = /^https?:\/\/(t|telegram)\.me\//i.test(url);
+      for (const open of isTelegram ? [tg.openTelegramLink, tg.openLink] : [tg.openLink]) {
+        if (typeof open !== "function") continue;
+        try { open.call(tg, url); return; } catch (e) { /* try the next way */ }
+      }
+    }
+    window.open(url, "_blank", "noopener");
+  }
+
   // ---------------------------------------------------------------- API
   class ApiError extends Error {
     constructor(status, body) {
@@ -191,7 +204,7 @@
       screen.replaceChildren(h("div", { class: "state join" },
         h("h1", {}, d.title),
         h("p", {}, d.body),
-        link ? h("button", { class: "btn", onclick: () => (insideTelegram ? tg.openTelegramLink(link) : window.open(link)) }, d.join_button) : null,
+        link ? h("button", { class: "btn", onclick: () => openLink(link) }, d.join_button) : null,
         h("p", {}, h("button", { class: "btn secondary", onclick: () => boot({ recheck: d.not_yet, welcome: d.welcome }) }, d.joined_button))));
       if (state.recheckNote) { toast(state.recheckNote); state.recheckNote = null; }
       return;

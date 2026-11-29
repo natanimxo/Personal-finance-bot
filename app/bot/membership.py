@@ -158,24 +158,95 @@ async def bot_is_admin(bot, chat_id: int):
     return (await bot_rights(bot, chat_id))[0]
 
 
-async def ensure_invite_link(bot, channel):
-    """The channel's one "Finance Bot" link: the stored one while it still works,
-    else a new one (only when the old one was revoked or is gone). None if refused."""
+def link_problem(link):
+    """Why a stored invite link can't be used by everyone, or None when it is a good one:
+    permanent, no member limit, no join request, not revoked."""
+    if getattr(link, "is_revoked", False):
+        return "revoked"
+    if getattr(link, "expire_date", None):
+        return "has an expiry date"
+    if getattr(link, "member_limit", None):
+        return "has a member limit"
+    if getattr(link, "creates_join_request", False):
+        return "needs admin approval (creates join requests)"
+    return None
+
+
+_link_checked = {}      # chat_id -> (link, monotonic time) of the last time a stored link was seen to be good
+LINK_RECHECK_SECONDS = 10 * 60
+_public_names = {}      # chat_id -> the channel's public @username ("" when it has none)
+
+
+async def ensure_invite_link(bot, channel, force: bool = False):
+    """The channel's one "Finance Bot" link: the stored one while it is good (permanent,
+    no member limit, no join request, not revoked), else a new one, made the same way
+    (and the bad one revoked). None if Telegram refuses."""
+    seen = _link_checked.get(channel.chat_id)
+    if channel.invite_link and not force and seen and seen[0] == channel.invite_link \
+            and time.monotonic() - seen[1] < LINK_RECHECK_SECONDS:
+        return channel.invite_link
     if channel.invite_link:
         try:
             link = await bot.edit_chat_invite_link(channel.chat_id, channel.invite_link, name=gate.INVITE_LINK_NAME)
-            if not link.is_revoked:
+            problem = link_problem(link)
+            if not problem:
+                _link_checked[channel.chat_id] = (channel.invite_link, time.monotonic())
                 return channel.invite_link
+            logger.warning("Stored invite link for %s is not usable (%s): replacing it", channel.chat_id, problem)
+            try:
+                await bot.revoke_chat_invite_link(channel.chat_id, channel.invite_link)
+            except Exception as e:
+                logger.info("Couldn't revoke the old link for %s: %s", channel.chat_id, e)
         except Exception as e:
             logger.warning("Stored invite link for %s no longer works (%s): making a new one", channel.chat_id, e)
     try:
-        link = await bot.create_chat_invite_link(channel.chat_id, name=gate.INVITE_LINK_NAME)
+        link = await bot.create_chat_invite_link(channel.chat_id, name=gate.INVITE_LINK_NAME, expire_date=None,
+                                                 member_limit=None, creates_join_request=False)
     except Exception as e:
         logger.warning("createChatInviteLink %s failed: %s", channel.chat_id, e)
         await db_call(gate.store_invite_link, channel.chat_id, None)
+        _link_checked.pop(channel.chat_id, None)
         return None
     await db_call(gate.store_invite_link, channel.chat_id, link.invite_link)
+    _link_checked[channel.chat_id] = (link.invite_link, time.monotonic())
+    logger.info("Made a new permanent invite link for %s", channel.chat_id)
     return link.invite_link
+
+
+async def public_link(bot, chat_id: int):
+    """https://t.me/<username> for a public channel: it never expires or gets revoked.
+    None for a private channel (or when Telegram doesn't answer)."""
+    if chat_id not in _public_names:
+        try:
+            chat = await bot.get_chat(chat_id)
+        except Exception as e:
+            logger.warning("getChat %s failed: %s", chat_id, e)
+            return None
+        _public_names[chat_id] = getattr(chat, "username", None) or ""
+    name = _public_names[chat_id]
+    return f"https://t.me/{name}" if name else None
+
+
+async def usable_link(bot, channel):
+    """What a user's Join button opens: the channel's stored link, checked again every
+    ten minutes and replaced if it went bad; failing that the channel's public link."""
+    link = await ensure_invite_link(bot, channel)
+    if link:
+        return link
+    return await public_link(bot, channel.chat_id)
+
+
+async def validate_links(bot, only_stored: bool = False):
+    """Check (and where needed replace) the stored link of each channel the bot can invite
+    for. Returns [(chat_id, link or None)]. only_stored: leave channels without a link alone."""
+    report = []
+    for channel in await db_call(gate.channels):
+        if only_stored and not channel.invite_link:
+            continue
+        admin, can_invite = await bot_rights(bot, channel.chat_id)
+        link = await ensure_invite_link(bot, channel, force=True) if admin and can_invite else None
+        report.append((channel.chat_id, link))
+    return report
 
 
 async def check_channels(bot):
@@ -194,7 +265,8 @@ async def prepare(bot):
     its invite link, and alert the admin about any channel that fails."""
     rows = await check_channels(bot)
     for row in rows:
-        row["link"] = await ensure_invite_link(bot, row["channel"]) if row["admin"] and row["can_invite"] else None
+        row["link"] = (await ensure_invite_link(bot, row["channel"], force=True)
+                       if row["admin"] and row["can_invite"] else None)
     not_admin = [r["channel"].chat_id for r in rows if r["admin"] is not True]
     no_invite = [r["channel"].chat_id for r in rows if r["admin"] is True and not r["link"]]
     for kind, ids in (("not_admin", not_admin), ("no_invite", no_invite)):
@@ -207,6 +279,8 @@ async def startup_check(bot):
     if await db_call(gate.note_bot, bot.id):
         logger.info("This is a different bot than before: the stored invite links were cleared")
     if not await db_call(gate.enabled):
+        for chat_id, link in await validate_links(bot, only_stored=True):   # keep stored links good even while off
+            logger.info("Channel gate: off; invite link for %s is %s", chat_id, "fine" if link else "missing")
         logger.info("Channel gate: off")
         return
     rows = await prepare(bot)
@@ -270,8 +344,9 @@ async def join_screen(bot, user_id: int, pos):
     # Only the channel's name ever reaches users: nothing about how the gate works.
     text = t("gate.text_left", name=esc(title)) if left else t("gate.text")
     buttons = []
-    if pos.channel.invite_link:
-        buttons.append([InlineKeyboardButton(t("gate.join", name=title), url=pos.channel.invite_link)])
+    link = await usable_link(bot, pos.channel)
+    if link:
+        buttons.append([InlineKeyboardButton(t("gate.join", name=title), url=link)])
     else:
         await _alert(bot, "no_invite", [pos.channel.chat_id])
     buttons.append([InlineKeyboardButton(t("gate.subscribed"), callback_data="recheck_sub")])
@@ -287,7 +362,7 @@ async def join_details(bot, user_id: int, pos) -> dict:
     left = await db_call(gate.has_left, user_id, pos)
     return {"title": t("gate.app_title"),
             "body": t("gate.text_left", name=title) if left else t("gate.app_body"),
-            "join_link": pos.channel.invite_link or "", "join_button": t("gate.join", name=title),
+            "join_link": await usable_link(bot, pos.channel) or "", "join_button": t("gate.join", name=title),
             "joined_button": t("gate.subscribed"), "not_yet": t("gate.still_not"),
             "welcome": t("gate.confirmed")}
 

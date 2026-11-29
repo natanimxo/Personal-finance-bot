@@ -572,3 +572,105 @@ def test_mini_app_join_screen_has_no_wording_of_its_own():
     for word in ("period", "days", "30", "Join the channel", "This period", "free"):
         assert word not in block, word
     assert ".state.join h1 { font-size: 22px" in (static / "styles.css").read_text(encoding="utf-8")
+
+
+# --- join links: checked, replaced when bad, and reachable from the Mini App ---------------------------------
+def test_a_link_with_an_expiry_a_member_limit_or_join_requests_is_replaced(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            for flags, why in (({"expire_date": 1893456000}, "expiry"), ({"member_limit": 50}, "limit"),
+                               ({"creates_join_request": True}, "request"), (None, "revoked")):
+                bad = gate.channels()[0].invite_link
+                if flags is None:
+                    h.request.revoked.add(bad)
+                else:
+                    h.request.link_flags[bad] = flags
+                before = h.request.invite_links
+                await membership.startup_check(h.app.bot)               # gate on: every link is checked
+                after = gate.channels()[0].invite_link
+                assert after != bad and h.request.invite_links == before + 1, why
+                assert gate.channels()[1].invite_link == LINKS[TWO]       # the good ones are kept
+            created = [p for e, p in h.request.calls if e == "createChatInviteLink"][-1]
+            assert not created.get("expire_date") and not created.get("member_limit")
+            assert not created.get("creates_join_request") and created["name"] == "Finance Bot"
+            assert ("revokeChatInviteLink") in [e for e, _ in h.request.calls]       # the bad ones were revoked
+
+    run(scenario())
+
+
+def test_stored_links_are_checked_at_startup_even_while_the_gate_is_off(three):
+    async def scenario():
+        async with Harness() as h:
+            gate.set_on(False)
+            gate.store_invite_link(TWO, None)                             # no link: left alone while off
+            bad = gate.channels()[0].invite_link
+            h.request.link_flags[bad] = {"member_limit": 5}
+            await membership.startup_check(h.app.bot)
+            assert gate.channels()[0].invite_link != bad and gate.channels()[1].invite_link is None
+            assert h.request.invite_links == 1
+
+    run(scenario())
+
+
+def test_the_join_button_checks_the_link_again_and_never_hands_out_a_bad_one(three):
+    async def scenario():
+        async with Harness() as h:
+            stored = gate.channels()[0].invite_link
+            h.request.revoked.add(stored)                                 # went bad since startup
+            h.request.member_status = "left"
+            out = await h.text(BTN_HISTORY)
+            join = out.buttons()[0]
+            assert join["url"] != stored and join["url"] == gate.channels()[0].invite_link
+
+    run(scenario())
+
+
+def test_a_public_channel_falls_back_to_its_public_link_when_no_invite_link_can_be_made(three):
+    async def scenario():
+        async with Harness() as h:
+            gate.store_invite_link(ONE, None)
+            h.request.no_invite_in.add(str(ONE))
+            h.request.usernames[str(ONE)] = "we_talk_a_lot3"
+            h.request.member_status = "left"
+            out = await h.text(BTN_HISTORY)
+            assert out.buttons()[0]["url"] == "https://t.me/we_talk_a_lot3"
+
+    run(scenario())
+
+
+def test_gate_links_command_replaces_bad_links_and_reports(three, monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
+
+    async def scenario():
+        async with Harness() as h:
+            bad = gate.channels()[0].invite_link
+            h.request.link_flags[bad] = {"expire_date": 1893456000}
+            out = await admin_says(h, "/gate_links")
+            assert gate.channels()[0].invite_link != bad
+            assert "Join links" in out.texts[0] and gate.channels()[0].invite_link in out.texts[0]
+            assert await admin_says(h, "/gate_links", user_id=UID) == []              # admin only
+
+    run(scenario())
+
+
+def test_the_mini_app_join_button_uses_openTelegramLink_then_openLink_then_window_open():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent / "app" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "function openLink(url)" in js
+    assert "tg.openTelegramLink, tg.openLink" in js and 'window.open(url, "_blank", "noopener")' in js
+    assert 'onclick: () => openLink(link)' in js
+    assert "<a " not in js.split("function openLink")[1].split("API")[0]
+
+
+def test_the_mini_app_join_details_carry_a_working_link(three):
+    async def scenario():
+        async with Harness() as h:
+            stored = gate.channels()[0].invite_link
+            h.request.link_flags[stored] = {"creates_join_request": True}
+            pos = gate.position(1234)
+            details = await membership.join_details(h.app.bot, 1234, pos)
+            assert details["join_link"] and details["join_link"] != stored
+
+    run(scenario())

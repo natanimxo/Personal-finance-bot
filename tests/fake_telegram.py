@@ -54,6 +54,8 @@ class FakeRequest(BaseRequest):
         self.invite_links = 0          # createChatInviteLink calls
         self.no_invite_in = set()      # chats where the bot lacks "Invite users via link"
         self.revoked = set()           # invite links that were revoked
+        self.link_flags = {}           # invite link -> extra fields (expire_date, member_limit, creates_join_request)
+        self.usernames = {}            # chat_id (str) -> public username
         self.member_checks = 0
         self.forbidden_chats = set()   # chats that blocked the bot
         self.rate_limit = rate_limit   # max sendMessage calls in any 1 s window, like Telegram
@@ -93,16 +95,27 @@ class FakeRequest(BaseRequest):
             self.invite_links += 1
             result = {"invite_link": f"https://t.me/+invite{self.invite_links}_{params['chat_id']}",
                       "name": params.get("name"), "creator": {"id": 1, "is_bot": True, "first_name": "Bot"},
-                      "creates_join_request": False, "is_primary": False, "is_revoked": False}
+                      "creates_join_request": bool(params.get("creates_join_request")), "is_primary": False,
+                      "is_revoked": False}
+            for key in ("expire_date", "member_limit"):
+                if params.get(key):
+                    result[key] = params[key]
+        elif endpoint == "revokeChatInviteLink":
+            self.revoked.add(params["invite_link"])
+            result = {"invite_link": params["invite_link"], "creates_join_request": False, "is_primary": False,
+                      "is_revoked": True, "creator": {"id": 1, "is_bot": True, "first_name": "Bot"}}
         elif endpoint == "editChatInviteLink":
             link = params["invite_link"]
             result = {"invite_link": link, "name": params.get("name"), "creates_join_request": False,
                       "creator": {"id": 1, "is_bot": True, "first_name": "Bot"}, "is_primary": False,
                       "is_revoked": link in self.revoked}
+            result.update(self.link_flags.get(link, {}))
         elif endpoint == "getChat":
             chat_id = str(params["chat_id"])
             result = {"id": -1001000000000, "type": "channel", "title": f"Title of {chat_id}",
                       "accent_color_id": 0, "max_reaction_count": 0}
+            if chat_id in self.usernames:
+                result["username"] = self.usernames[chat_id]
         elif endpoint == "getChatMember":
             chat_id, user_id = str(params["chat_id"]), int(params["user_id"])
             if user_id == 1:  # the bot itself: admin check

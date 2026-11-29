@@ -5,6 +5,7 @@
     /gate_list       the rotation: order, title, id, bot admin, invite right
     /gate_on         check every channel, make the invite links, start checking
     /gate_off        stop checking
+    /gate_links      check every join link (permanent, no limit, not revoked) and replace bad ones
     /gate_status     on / off, the current period, and per channel what the gate has done
     /gate_schedule   the current period and the next five, with dates
     /gate_stats n    the same numbers for the last n days
@@ -17,7 +18,7 @@ from telegram.ext import ContextTypes
 
 from app.bot.handlers import is_admin
 from app.bot.keyboards import esc
-from app.bot.membership import bot_rights, channel_title, check_channels, prepare
+from app.bot.membership import bot_rights, channel_title, check_channels, prepare, public_link, validate_links
 from app.db import db_call
 from app.services import gate, periods
 from app.strings import t
@@ -187,6 +188,24 @@ async def gate_on(update: Update, context: ContextTypes.DEFAULT_TYPE):
                admin=t(MARK[r["admin"]]), invite=t(MARK[bool(r.get("link"))])) for r in rows]
     await update.effective_message.reply_text(
         "\n".join([text, ""] + await current_lines(context.bot) + [""] + lines + ["", _rules()]))
+
+
+async def gate_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Check every channel's join link now (replacing a revoked, expiring, limited or
+    approval-only one) and show what users will get."""
+    if not is_admin(update):
+        return
+    lines = [t("gate.links_title")]
+    for number, (chat_id, link) in enumerate(await validate_links(context.bot), 1):
+        channel = next(c for c in await db_call(gate.channels) if c.chat_id == chat_id)
+        title = esc(await channel_title(context.bot, channel))
+        if link:
+            state = t("gate.links_ok", link=esc(link))
+        else:
+            fallback = await public_link(context.bot, chat_id)
+            state = t("gate.links_public", link=esc(fallback)) if fallback else t("gate.links_none")
+        lines.append(t("gate.links_line", number=number, title=title, state=state))
+    await update.effective_message.reply_text("\n".join(lines))
 
 
 async def gate_off(update: Update, context: ContextTypes.DEFAULT_TYPE):
