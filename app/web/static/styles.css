@@ -167,6 +167,6 @@ body.has-fallback main { padding-bottom: 80px; }
 .date-field { position: relative; display: block; min-width: 0; }
 .date-field .input { min-width: 0; }
 .date-field:not(.filled) input::-webkit-datetime-edit { color: transparent; }
-.date-field .date-placeholder { position: absolute; inset-inline-start: 14px; top: 50%; transform: translateY(-50%); color: var(--hint);
+.date-field .date-placeholder { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--hint);
   pointer-events: none; }
 .date-field.filled .date-placeholder { display: none; }
