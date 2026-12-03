@@ -11,8 +11,7 @@ from telegram.ext import ContextTypes, ConversationHandler
 
 from app import config
 from app.bot.keyboards import (
-    BTN_ACCOUNTS, BTN_ADD, BTN_ADD_INCOME, BTN_BUDGETS, BTN_CANCEL, BTN_HELP, BTN_HISTORY, BTN_SETTINGS, BTN_SUMMARY,
-    ACCOUNTS, MINUS,
+    ACCOUNTS, MINUS, any_label, btn,
     account_keyboard, account_label, cancel_keyboard, category_keyboard, esc,
     MAX_NOTE_LENGTH, label_for, main_menu_keyboard, note_keyboard, parse_amount,
 )
@@ -74,8 +73,9 @@ async def send_welcome(bot, chat_id: int):
 @require_subscription
 async def help_view(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(
-        t("help.text", add=BTN_ADD, add_income=BTN_ADD_INCOME, history=BTN_HISTORY, summary=BTN_SUMMARY,
-          budgets=BTN_BUDGETS, accounts=BTN_ACCOUNTS, settings=BTN_SETTINGS, cancel=BTN_CANCEL),
+        t("help.text", add=btn("menu.add"), add_income=btn("menu.add_income"), history=btn("menu.history"),
+          summary=btn("menu.summary"), budgets=btn("menu.budgets"), accounts=btn("menu.accounts"),
+          settings=btn("menu.settings"), cancel=btn("menu.cancel")),
         reply_markup=main_menu_keyboard())
 
 
@@ -84,14 +84,10 @@ async def help_view(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 FLOW = {
     "expense": {
-        "ask": t("flow.ask_expense"),
-        "example": t("flow.example_expense"),
         "cat_prefix": "addcat", "acc_prefix": "addacc", "skip": "skip_note",
         "states": (ASK_AMOUNT, ASK_CATEGORY, ASK_ACCOUNT, ASK_NOTE),
     },
     "income": {
-        "ask": t("flow.ask_income"),
-        "example": t("flow.example_income"),
         "cat_prefix": "inccat", "acc_prefix": "incacc", "skip": "skip_income_note",
         "states": (ASK_INCOME_AMOUNT, ASK_INCOME_CATEGORY, ASK_INCOME_ACCOUNT, ASK_INCOME_NOTE),
     },
@@ -105,7 +101,7 @@ async def _flow_start(update: Update, context: ContextTypes.DEFAULT_TYPE, type_:
         return ConversationHandler.END
     await touch_user(user_id)
     clear_pending(context)
-    await update.message.reply_text(FLOW[type_]["ask"], reply_markup=cancel_keyboard())
+    await update.message.reply_text(t(f"flow.ask_{type_}"), reply_markup=cancel_keyboard())
     return FLOW[type_]["states"][0]
 
 
@@ -114,7 +110,7 @@ async def _flow_amount(update: Update, context: ContextTypes.DEFAULT_TYPE, type_
     try:
         amount = parse_amount(update.message.text)
     except ValueError as e:
-        await update.message.reply_text(t("flow.bad_amount", error=esc(e), example=cfg["example"]))
+        await update.message.reply_text(t("flow.bad_amount", error=esc(e), example=t(f"flow.example_{type_}")))
         return cfg["states"][0]
     context.user_data["pending_amount"] = amount
     options = await db_call(categories.choices, update.effective_user.id, type_)
@@ -161,7 +157,7 @@ async def flow_date_typed(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         day = check_date(update.message.text)
     except ValidationError as e:
-        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=BTN_CANCEL))
+        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=btn("menu.cancel")))
         return ASK_DATE
     context.user_data["pending_day"] = None if day == periods.today() else day
     context.user_data["day_choice"] = "today" if day == periods.today() else "other"
@@ -387,14 +383,9 @@ async def leave_flow_for_menu(update: Update, context: ContextTypes.DEFAULT_TYPE
     text = update.message.text if update.message else ""
     from app.bot.settings_ui import settings_view
 
-    view = {
-        BTN_HISTORY: history_view,
-        BTN_SUMMARY: summary_view,
-        BTN_BUDGETS: budgets_view,
-        BTN_ACCOUNTS: accounts_view,
-        BTN_SETTINGS: settings_view,
-        BTN_HELP: help_view,
-    }.get(text, start)
+    views = {"menu.history": history_view, "menu.summary": summary_view, "menu.budgets": budgets_view,
+             "menu.accounts": accounts_view, "menu.settings": settings_view, "menu.help": help_view}
+    view = next((v for key, v in views.items() if text in any_label(key)), start)
     if view is not start and view is not help_view:
         # These screens carry inline buttons, so bring the main keyboard back first.
         await update.message.reply_text(t("flow.dropped"), reply_markup=main_menu_keyboard())

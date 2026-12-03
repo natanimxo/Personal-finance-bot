@@ -12,7 +12,7 @@ from telegram.ext import ContextTypes, ConversationHandler
 
 from app.bot.handlers import budget_warning_text, entry_line
 from app.bot.keyboards import (
-    BTN_CANCEL, MAX_NOTE_LENGTH, cancel_keyboard, esc,
+    btn, MAX_NOTE_LENGTH, cancel_keyboard, esc,
     main_menu_keyboard, parse_amount,
 )
 from app.db import db_call
@@ -191,7 +191,7 @@ async def edit_text_received(update: Update, context: ContextTypes.DEFAULT_TYPE)
             changes = {"note": "" if text == "-" else text}
         entry, message = await _apply(update, editing["id"], **changes)
     except ValidationError as e:
-        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=BTN_CANCEL))
+        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=btn("menu.cancel")))
         return EDIT_TEXT
     context.user_data.pop("editing", None)
     if entry is None:

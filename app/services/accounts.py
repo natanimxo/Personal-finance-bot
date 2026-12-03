@@ -8,6 +8,7 @@ first time their accounts are read, and can rename them or add their own.
 import re
 
 from app.db import get_conn
+from app.services import names as default_names
 from app.services.validation import ValidationError
 from app.strings import t
 
@@ -54,7 +55,8 @@ def list_accounts(user_id: int, include_archived: bool = False):
             + "ORDER BY archived, position, rowid",
             (user_id,),
         ).fetchall()
-    return [{"key": r["key"], "name": r["name"], "archived": bool(r["archived"])} for r in rows]
+    return [{"key": r["key"], "name": default_names.account(r["key"], r["name"]), "archived": bool(r["archived"])}
+            for r in rows]
 
 
 def choices(user_id: int):
@@ -104,7 +106,7 @@ def add_account(user_id: int, name: str) -> dict:
 
 
 def rename_account(user_id: int, key: str, name: str) -> dict:
-    name = _check_name(user_id, name, except_key=key)
+    name = default_names.stored_account(key, _check_name(user_id, name, except_key=key))
     with get_conn() as conn:
         if not conn.execute("UPDATE accounts SET name = ? WHERE user_id = ? AND key = ?", (name, user_id, key)).rowcount:
             raise ValidationError(t("error.unknown_account"), "account")

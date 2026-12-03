@@ -23,20 +23,22 @@ It runs as **one service on Railway**.
 - A **weekly recap** every Monday and a **monthly recap** on the 1st, at 08:00 the user's own time, compared with the period before.
 - **CSV export** that opens in Excel and Google Sheets.
 - Your own **currency** (shown like `USD 1,500`) and **timezone**, so weeks, months and budgets follow your clock.
-- Every bot message lives in one file, `app/strings.py`, ready for translation.
+- **Eight languages** in the bot and the Mini App: English, Amharic, Swahili, Arabic (right to left), Spanish,
+  Portuguese, French and Russian. See [Languages](#languages).
 
 ## The bot
 
 ### First start
 
-A new user answers two questions before anything else:
+A new user answers three questions before anything else:
 
-1. **Currency:** a button per common currency (USD, EUR, GBP, INR, NGN, KES…), or ✏️ Other to type any 3-letter code.
-2. **Timezone:** 📍 Share my location, pick a region and then a city, or type a city (`London`, `Lagos`) or an
+1. **Language:** Telegram's own language is already marked if we have it, else English.
+2. **Currency:** a button per common currency (USD, EUR, GBP, INR, NGN, KES…), or ✏️ Other to type any 3-letter code.
+3. **Timezone:** 📍 Share my location, pick a region and then a city, or type a city (`London`, `Lagos`) or an
    offset (`UTC+3`). The location is looked up offline; nothing is sent anywhere.
 
 Then the menu appears, with four accounts (Cash, Bank, Card, Mobile Wallet) to rename or add to.
-Both answers can be changed any time in ⚙️ Settings. Users from before this change are asked once, the next
+All three can be changed any time in ⚙️ Settings. Users from before this change are asked once, the next
 time they write.
 
 ### Main menu
@@ -77,11 +79,13 @@ the category buttons, with the amount kept. Every quick entry has ↩️ Undo.
 - `/help`: how it works, with the full list of buttons
 - `/cancel`: drop a half-finished entry
 - `/settings`: the ⚙️ Settings screen
+- `/language`: change the language
 - `/export`: get your CSV now
 
 The "/" menu in Telegram is filled in automatically at every start (`setMyCommands`):
-the five commands above for everyone, and the admin commands too in the admin's own chat.
-Descriptions are in `app/strings.py` (`cmd.*`).
+the commands above for everyone, in each language,, and the admin commands too in the admin's own chat.
+Descriptions are in `app/strings.py` (`cmd.*`). The bot's description and short description are set per
+language too (`bot.*`), only when they differ from what Telegram already has.
 
 **A nudge towards the Mini App:** people who log entries by hand in the chat get one
 short tip with an 📱 Open the app button after their first entry, then after every
@@ -110,6 +114,18 @@ An hourly job sends each recap once it is 08:00 (Monday, or the 1st) where the
 user lives, within a 24-hour window, so a restart still delivers it. Each recap
 can be switched off in Settings. Recaps are rate-limited and never sent twice,
 even if the service restarts halfway.
+
+## Languages
+
+- The choice is stored per user (⚙️ Settings → 🌐 Language, in the bot or the app, or `/language`). People who
+  were set up before this stay in English until they choose.
+- Dates, weekday names and numbers follow the language (`1,500.50`, `1.500,50`, `1 500,50`); the currency stays
+  the user's own. With a comma language, `12,50` is read as twelve and a half.
+- Default category and account names are translated when shown. Names a user typed are never translated.
+- Quick entry understands category and account words in the user's language as well as English.
+- Admin texts (`/gate_*` and alerts) are English only. City and timezone names stay in English.
+- Texts: English in `app/strings.py`, each other language in `app/locales/<code>.py`. A missing or broken
+  translation shows the English text. [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md) lists everything for review.
 
 ## The Mini App
 
@@ -276,7 +292,9 @@ image runs on any VPS.
 app/
   main.py         builds the bot (handlers, jobs) and starts the web server
   config.py       every environment variable (and .env for local development)
-  strings.py      every message users see, keyed for translation: t("menu.add")
+  strings.py      every message users see, in English, by key: t("menu.add")
+  locales/        the same keys in the other seven languages
+  i18n.py         the language in force, and how numbers and dates look in it
   db.py           SQLite connections, WAL settings, numbered migrations
   migrations/     001_initial.sql ... 010_user_timezone.sql, applied in order, once
   services/       all the rules: entries, budgets, accounts, categories, periods,
@@ -299,10 +317,9 @@ tests/            pytest, driving the real handlers against a fake Telegram
   update and each API request; service functions that take a `user_id` switch to
   that user's zone themselves (`@in_user_zone`), so jobs get it right too. Server
   jobs such as the backup run on UTC.
-- **Translating:** every message is `t("key", value=...)` from `app/strings.py`.
-  Copy the `EN` table, translate the values (keep the `{placeholders}`) and add it
-  to `LANGUAGES`; `tests/test_strings.py` checks the keys and placeholders match.
-  The Mini App's own labels are still in `app/web/static/app.js`.
+- **Adding or changing a text:** add the key to `app/strings.py` (`app.*` for the Mini App) and to every file
+  in `app/locales/`, then run `python scripts/translations_doc.py`. The tests fail on a missing key, a changed
+  placeholder or an out-of-date document.
 - **Money** is stored as whole cents (`amount_minor`), so totals are exact.
   Entries keep two dates: when the money moved (`occurred_at`, used everywhere)
   and when it was logged (`created_at`).
@@ -337,8 +354,8 @@ tests/            pytest, driving the real handlers against a fake Telegram
 
 ## Tests
 
-`pytest` runs about 560 tests (about 310 of them check the strings file) in
-roughly 2 minutes. They drive the real
+`pytest` runs about 980 tests (most of them check the texts in each language) in
+a few minutes. They drive the real
 handlers and API against a fake Telegram, and reject any message that isn't
 valid Telegram HTML. They cover the 9 original bug fixes, the first-start setup
 (currency, timezone by button, city, offset or location), weeks, months, budgets,

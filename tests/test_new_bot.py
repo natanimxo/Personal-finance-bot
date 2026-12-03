@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app import i18n
 from app import config
 from app.bot import commands, membership
 from app.bot.keyboards import BTN_ADD
@@ -64,11 +65,13 @@ def test_command_list_for_everyone_and_the_admin(db, monkeypatch):
         async with Harness() as h:
             await commands.set_commands(h.app.bot)
             calls = [p for e, p in h.request.calls if e == "setMyCommands"]
-            assert len(calls) == 2
+            assert [c.get("language_code") for c in calls[1:-1]] == [c for c in i18n.CODES if c != "en"]
+            assert "scope" not in calls[0] and "language_code" not in calls[0]
+            calls = [calls[0], calls[-1]]   # everyone (English), then the admin
             everyone = [c["command"] for c in j(calls[0]["commands"])]
             admin = [c["command"] for c in j(calls[1]["commands"])]
-            assert everyone == ["start", "help", "settings", "export", "cancel"]
-            assert admin[:5] == everyone and {"gate_on", "gate_off", "gate_list", "backup_now"} <= set(admin)
+            assert everyone == ["start", "help", "settings", "language", "export", "cancel"]
+            assert admin[:6] == everyone and {"gate_on", "gate_off", "gate_list", "backup_now"} <= set(admin)
             assert j(calls[1]["scope"]) == {"type": "chat", "chat_id": 999}
             for c in j(calls[1]["commands"]):
                 assert 3 <= len(c["description"]) <= 256 and re.fullmatch(r"[a-z0-9_]{1,32}", c["command"])

@@ -9,7 +9,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from app.bot.handlers import account_name, entry_line
-from app.bot.keyboards import BTN_ADD, BTN_ADD_INCOME, esc
+from app.bot.keyboards import btn, esc
 from app.bot.membership import require_subscription
 from app.db import db_call
 from app.services import periods, transactions
@@ -17,7 +17,7 @@ from app.services.money import fmt
 from app.strings import t
 
 PAGE = 10
-FILTERS = [(key, t(f"history.{key}")) for key in ("all", "expense", "income", "transfer")]
+FILTERS = ("all", "expense", "income", "transfer")
 
 
 def _line(n: int, e) -> str:
@@ -45,10 +45,10 @@ async def render_page(context: ContextTypes.DEFAULT_TYPE, user_id: int, type_: s
     if next_cursor and len(state["cursors"]) == index + 1:
         state["cursors"].append(next_cursor)
 
-    label = dict(FILTERS)[type_]
+    label = t(f"history.{type_}")
     if not entries:
         if type_ == "all":
-            text = t("history.empty", add=BTN_ADD, add_income=BTN_ADD_INCOME)
+            text = t("history.empty", add=btn("menu.add"), add_income=btn("menu.add_income"))
         else:
             text = t(f"history.empty_{type_}")
     else:
@@ -66,8 +66,8 @@ async def render_page(context: ContextTypes.DEFAULT_TYPE, user_id: int, type_: s
     if next_cursor:
         nav.append(InlineKeyboardButton(t("history.older"), callback_data=f"hpg:{type_}:{index + 1}"))
     rows.append(nav)
-    rows.append([InlineKeyboardButton(("• " if key == type_ else "") + name, callback_data=f"hpg:{key}:0")
-                 for key, name in FILTERS])
+    rows.append([InlineKeyboardButton(("• " if key == type_ else "") + t(f"history.{key}"), callback_data=f"hpg:{key}:0")
+                 for key in FILTERS])
     return text, InlineKeyboardMarkup([r for r in rows if r])
 
 

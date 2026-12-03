@@ -11,6 +11,7 @@ from telegram.ext import ContextTypes
 from app.bot.handlers import entry_line
 from app.bot.keyboards import esc
 from app.bot.quick import undo_keyboard
+from app import i18n
 from app.db import db_call
 from app.services import periods, prefs, recurring, transactions
 from app.services.money import fmt
@@ -18,7 +19,6 @@ from app.services.validation import ValidationError
 from app.strings import t
 
 logger = logging.getLogger(__name__)
-EVERY = {"weekly": t("recurring.every_weekly"), "monthly": t("recurring.every_monthly")}
 
 
 async def repeat_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -42,14 +42,14 @@ async def repeat_set(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await query.answer(t("recurring.repeating_toast"))
     next_day = date.fromisoformat(rule["next_date"])
-    await query.edit_message_text(t("recurring.now_repeats", every=EVERY[frequency], day=next_day))
+    await query.edit_message_text(t("recurring.now_repeats", every=t(f"recurring.every_{frequency}"), day=next_day))
 
 
 def _rule_line(rule, currency: str) -> str:
     signed = rule["amount_minor"] if rule["type"] == "income" else -rule["amount_minor"]
     note = t("history.note", note=esc(rule["note"])) if rule["note"] else ""
     return t("recurring.rule_line", amount=fmt(signed, currency, sign=True), label=esc(rule["category_label"]),
-             note=note, every=EVERY[rule["frequency"]], day=date.fromisoformat(rule["next_date"]))
+             note=note, every=t(f"recurring.every_{rule['frequency']}"), day=date.fromisoformat(rule["next_date"]))
 
 
 async def recurring_screen(user_id: int):
@@ -89,10 +89,13 @@ async def recurring_job(context: ContextTypes.DEFAULT_TYPE):
         entry = await db_call(transactions.get_entry, user_id, entry_id)
         if entry is None:
             continue
-        with periods.use_zone(await db_call(periods.user_zone_name, user_id), user_id):
-            text = t("recurring.logged", line=entry_line(entry))
+        with i18n.use(await db_call(prefs.language_for, user_id)):
+            entry = await db_call(transactions.get_entry, user_id, entry_id)   # names in their language
+            with periods.use_zone(await db_call(periods.user_zone_name, user_id), user_id):
+                text = t("recurring.logged", line=entry_line(entry))
+            keyboard = undo_keyboard(entry_id)
         try:
-            await context.bot.send_message(chat_id=user_id, text=text, reply_markup=undo_keyboard(entry_id))
+            await context.bot.send_message(chat_id=user_id, text=text, reply_markup=keyboard)
         except Forbidden:
             pass  # they blocked the bot; the recap marks them inactive
         except Exception as e:

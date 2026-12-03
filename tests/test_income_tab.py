@@ -90,8 +90,8 @@ def test_app_wiring():
     assert 'go("accounts")' in js                                                # from Settings
     assert 'go("add", { type: "income", back: "income" })' in js                 # + Add income
     assert 'go("add", { type: "transfer", back: "accounts" })' in js             # transfers from Accounts
-    assert "% vs ${last}" in js
+    assert "T(`vs_last_${span}`" in js
     accounts = js[js.index("async function viewAccounts"):js.index("// ---------------------------------------------------------------- Settings")]
     assert ".filter(Boolean)" in accounts                                       # no stray "null" text
     home = js[js.index("async function viewHome"):js.index("function budgetBar")]
-    assert '"Account balances"' in home                                          # Home keeps its balances
+    assert 'T("account_balances")' in home                                          # Home keeps its balances

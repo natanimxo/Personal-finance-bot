@@ -7,7 +7,7 @@ still count in summaries and budgets. Everyone starts from the built-in list.
 import re
 
 from app.db import get_conn
-from app.services import catalog
+from app.services import catalog, names as default_names
 from app.services.validation import ValidationError, check_type
 from app.strings import t
 
@@ -35,7 +35,8 @@ def list_categories(user_id: int, type_: str, include_hidden: bool = False):
             + "ORDER BY hidden, position, rowid",
             (user_id, type_),
         ).fetchall()
-    return [{"key": r["key"], "name": r["name"], "hidden": bool(r["hidden"])} for r in rows]
+    return [{"key": r["key"], "name": default_names.category(type_, r["key"], r["name"]), "hidden": bool(r["hidden"])}
+            for r in rows]
 
 
 def choices(user_id: int, type_: str):
@@ -49,7 +50,7 @@ def names(user_id: int, type_: str) -> dict:
 
 
 def label(user_id: int, type_: str, key: str) -> str:
-    return names(user_id, type_).get(key) or catalog.label_for(key, type_)
+    return names(user_id, type_).get(key) or default_names.category(type_, key, catalog.label_for(key, type_))
 
 
 def check_active(user_id: int, type_: str, key: str) -> str:
@@ -96,6 +97,7 @@ def add_category(user_id: int, type_: str, name: str) -> dict:
 def rename_category(user_id: int, type_: str, key: str, name: str) -> dict:
     name = _check_name(user_id, type_, name, except_key=key)
     with get_conn() as conn:
+        name = default_names.stored_category(type_, key, name)
         if not conn.execute("UPDATE categories SET name = ? WHERE user_id = ? AND type = ? AND key = ?",
                             (name, user_id, type_, key)).rowcount:
             raise ValidationError(t("error.unknown_category"), "category")

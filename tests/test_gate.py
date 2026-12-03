@@ -450,7 +450,7 @@ def test_mini_app_gets_a_403_with_the_channel_link_and_days_left(three, monkeypa
         r = client.get("/api/me", headers={"Authorization": "tma " + make_init_data({"id": 8}, config.BOT_TOKEN)})
         assert r.status_code == 403                             # a brand-new user: no free period
         assert r.json()["detail"] == {
-            "error": "not_subscribed", "title": "🔓 One quick step",
+            "error": "not_subscribed", "lang": "en", "title": "🔓 One quick step",
             "body": "Wallet Buddy is free to use. Join our community channel to unlock it.",
             "join_link": LINKS[TWO], "join_button": f"📢 Join Title of {TWO}", "joined_button": "✅ I've joined",
             "not_yet": "We couldn't find you in the channel yet. Tap Join, then try again.",

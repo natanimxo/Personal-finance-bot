@@ -62,6 +62,8 @@ class FakeRequest(BaseRequest):
         self.too_many = 0              # 429s returned
         self._send_times = []
         self.delivered = []            # chat ids that really received a message
+        self.descriptions = {}         # language_code -> the bot's description
+        self.short_descriptions = {}
         self.calls = []                # every (endpoint, params), in order
         self.documents = []            # files sent with sendDocument
         self.files = {}                # file_id -> bytes, for files users send to the bot
@@ -149,6 +151,16 @@ class FakeRequest(BaseRequest):
             if "text" in params and params.get("parse_mode") == "HTML":
                 assert_valid_html(params["text"])
             result = {"message_id": len(self.sent), "date": 0, "chat": CHAT, "text": params.get("text", "")}
+        elif endpoint == "getMyDescription":
+            result = {"description": self.descriptions.get(params.get("language_code", ""), "")}
+        elif endpoint == "getMyShortDescription":
+            result = {"short_description": self.short_descriptions.get(params.get("language_code", ""), "")}
+        elif endpoint == "setMyDescription":
+            self.descriptions[params.get("language_code", "")] = params.get("description", "")
+            result = True
+        elif endpoint == "setMyShortDescription":
+            self.short_descriptions[params.get("language_code", "")] = params.get("short_description", "")
+            result = True
         else:
             result = True
         return 200, json.dumps({"ok": True, "result": result}).encode()

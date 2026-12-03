@@ -1,16 +1,23 @@
 """Every piece of text the bot (and the API) shows to users, in one place.
 
-Code never writes user-facing text inline: it calls t("key", name=value). To
-translate the bot, copy EN to a new table (say FR), translate the values and
-keep the {placeholders}, then add it to LANGUAGES. The keys are grouped by
-screen. Values are Telegram HTML: keep the tags, and pass dynamic values in
+Code never writes user-facing text inline: it calls t("key", name=value), in the
+language in force (app/i18n.py). English is here; every other language is a
+module in app/locales/ with the same keys and {placeholders}. The keys are
+grouped by screen. Values are Telegram HTML: keep the tags, and pass dynamic values in
 already escaped (the callers do).
 
 Placeholders use str.format, so dates can carry their own format:
 "{day:%a %d %b}". tests/test_strings.py checks every key the code uses exists,
-and that every translation has the same keys and placeholders as EN.
+and that every translation has the same keys and placeholders as EN. After
+changing a text, run scripts/translations_doc.py to refresh docs/TRANSLATIONS.md.
 """
+import logging
 import string
+from datetime import date
+
+from app import i18n
+
+logger = logging.getLogger(__name__)
 
 EN = {}
 
@@ -47,15 +54,20 @@ EN.update({
 # --- first start: currency and timezone ----------------------------------------------
 EN.update({
     "onboard.currency": (
-        "👋 <b>Welcome!</b> Two quick questions so your numbers look right.\n\n"
-        "<b>1/2 · 💱 Which currency do you use?</b>\n"
+        "<b>2/3 · 💱 Which currency do you use?</b>\n"
         "Pick one below, or tap ✏️ Other to type any 3-letter code."
     ),
+    "onboard.language": (
+        "👋 <b>Welcome!</b> Three quick questions so everything looks right.\n\n"
+        "<b>1/3 · 🌐 Which language do you like?</b>"
+    ),
+    "lang.choose": "🌐 <b>Choose your language</b>",
+    "lang.set": "✅ Language: <b>{name}</b>",
     "onboard.other_currency": "✏️ Other",
     "onboard.type_currency": "✏️ Type your 3-letter currency code, e.g. <code>USD</code>, <code>EUR</code> or <code>INR</code>.",
     "onboard.currency_set": "✅ Currency: <b>{code}</b> (amounts look like {example})",
     "onboard.timezone": (
-        "<b>2/2 · 🕐 What's your timezone?</b>\n"
+        "<b>3/3 · 🕐 What's your timezone?</b>\n"
         "It decides when your week and month start and when recaps arrive.\n\n"
         "Tap <b>📍 Share my location</b> below, pick from the list, or type a city "
         "(<code>London</code>, <code>Lagos</code>) or an offset (<code>UTC+3</code>)."
@@ -300,12 +312,14 @@ EN.update({
 EN.update({
     "settings.screen": (
         "⚙️ <b>Settings</b>\n\n"
+        "🌐 Language: <b>{language}</b>\n"
         "💱 Currency: <b>{currency}</b> (amounts look like {example})\n"
         "🕐 Timezone: <b>{zone}</b> ({offset}, now {time})\n"
         "🔔 Weekly recap (Monday 08:00): <b>{weekly}</b>\n"
         "🗓️ Monthly recap (the 1st): <b>{monthly}</b>"
     ),
     "settings.not_set": "not set",
+    "settings.language_button": "🌐 Language",
     "settings.currency_button": "💱 Change currency",
     "settings.timezone_button": "🕐 Change timezone",
     "settings.weekly_button": "🔔 Weekly recap {state}",
@@ -353,9 +367,12 @@ EN.update({
 
 # --- the "/" command list and the Mini App tip ---------------------------------------------
 EN.update({
+    "bot.description": "Track your spending and income for free: quick entries in the chat, budgets with warnings, recaps and a Mini App with charts.",
+    "bot.short_description": "Personal finance\nFeedback 📥 @natanimxo",
     "cmd.start": "Welcome and the menu",
     "cmd.help": "How the bot works",
     "cmd.settings": "Currency, timezone, recaps",
+    "cmd.language": "Change the language",
     "cmd.export": "Get all your entries as a CSV file",
     "cmd.cancel": "Drop the entry you're working on",
     "cmd.recap_now": "Preview your weekly recap (admin)",
@@ -506,6 +523,7 @@ EN.update({
     "error.invalid_amount": "Invalid amount.",
     "error.type": "Type must be expense or income.",
     "error.note_length": "Notes can be up to {max} characters.",
+    "error.language": "That language is not available.",
     "error.currency": "Currency must be a 3-letter code, like USD or EUR.",
     "error.timezone": "Unknown timezone. Use a name like Europe/Berlin, or a city.",
     "error.date_format": "Use a date like 22/11 or 2026-11-22.",
@@ -554,18 +572,236 @@ EN.update({
     "csv.filename": "expenses-{day}.csv",
 })
 
-LANGUAGES = {"en": EN}
-DEFAULT_LANGUAGE = "en"
+# --- the built-in account and category names (user-typed names are never translated) -------------
+EN.update({
+    "account.cash": "💵 Cash",
+    "account.bank": "🏦 Bank",
+    "account.card": "💳 Card",
+    "account.mobile_money": "📱 Mobile Wallet",
+    "category.expense.food": "🍔 Food",
+    "category.expense.transport": "🚗 Transport",
+    "category.expense.bills": "🧾 Bills",
+    "category.expense.shopping": "🛍️ Shopping",
+    "category.expense.fun": "🎉 Fun",
+    "category.expense.other": "📦 Other",
+    "category.income.salary": "💼 Salary",
+    "category.income.freelance": "🧑‍💻 Freelance",
+    "category.income.business": "🏢 Business",
+    "category.income.gift": "🎁 Gift",
+    "category.income.other": "📦 Other",
+})
+
+# --- the Mini App's screens (sent to the app as a table; plain text, not HTML) ---------------------
+EN.update({
+    "app.tab_home": "Home",
+    "app.tab_history": "History",
+    "app.tab_budgets": "Budgets",
+    "app.tab_income": "Income",
+    "app.tab_settings": "Settings",
+    "app.loading": "Loading",
+    "app.add": "Add",
+    "app.save": "Save",
+    "app.save_changes": "Save changes",
+    "app.remove": "Remove",
+    "app.undo": "Undo",
+    "app.undone": "Undone",
+    "app.saved": "Saved",
+    "app.added": "Added",
+    "app.deleted": "Deleted",
+    "app.renamed": "Renamed",
+    "app.stopped": "Stopped",
+    "app.restored": "Restored",
+    "app.archived_toast": "Archived",
+    "app.language": "Language",
+    "app.request_failed": "Request failed ({status})",
+    "app.open_from_bot": "Open this from the bot",
+    "app.session_expired": "Your session expired. Close and reopen the app.",
+    "app.only_in_telegram": "This app works inside Telegram: open it from the bot's menu button.",
+    "app.wrong": "Something went wrong",
+    "app.please_try_again": "Please try again.",
+    "app.try_again": "Try again",
+    "app.add_entry": "Add entry",
+    "app.period": "Period",
+    "app.this_week": "This week",
+    "app.this_month": "This month",
+    "app.income": "Income",
+    "app.expenses": "Expenses",
+    "app.net": "Net",
+    "app.savings_rate": "Savings rate {rate}%",
+    "app.no_spending": "No spending in this period yet.",
+    "app.set_budget": "Set a monthly budget",
+    "app.quick_placeholder": "Quick add: 500 food lunch",
+    "app.quick_label": "Quick add",
+    "app.added_entry": "Added {category} {amount}",
+    "app.spending_by_category": "Spending by category",
+    "app.budgets_this_month": "Budgets this month",
+    "app.account_balances": "Account balances",
+    "app.of": "{spent} of {limit}",
+    "app.over_budget": "Over budget on {label}: {used}",
+    "app.near_budget": "{percent}% of your {label} budget used ({used})",
+    "app.history": "History",
+    "app.type": "Type",
+    "app.all": "All",
+    "app.transfers": "Transfers",
+    "app.search_notes": "Search notes",
+    "app.all_categories": "All categories",
+    "app.all_accounts": "All accounts",
+    "app.from_date": "From date",
+    "app.to_date": "To date",
+    "app.clear_filters": "Clear filters",
+    "app.nothing_matches": "Nothing matches these filters.",
+    "app.no_transactions": "No transactions yet.",
+    "app.expense": "Expense",
+    "app.transfer": "Transfer",
+    "app.amount": "Amount",
+    "app.category": "Category",
+    "app.account": "Account",
+    "app.to_account": "To account",
+    "app.from": "From",
+    "app.to": "To",
+    "app.optional": "Optional",
+    "app.note": "Note",
+    "app.date": "Date",
+    "app.repeat": "Repeat",
+    "app.once": "Once",
+    "app.weekly": "Weekly",
+    "app.monthly": "Monthly",
+    "app.type_amount": "Type an amount first.",
+    "app.pick_to": "Pick the account the money goes to.",
+    "app.pick_category": "Pick a category.",
+    "app.added_weekly": "Added, repeats every week",
+    "app.added_monthly": "Added, repeats every month",
+    "app.delete_confirm": "Delete this entry? This can't be undone.",
+    "app.edit_entry": "Edit entry",
+    "app.new_income": "New income",
+    "app.new_transfer": "New transfer",
+    "app.new_entry": "New entry",
+    "app.logged_at": "Logged {when}",
+    "app.delete_entry": "Delete entry",
+    "app.pick_to_finish": "Pick a category to finish.",
+    "app.nothing_last_week": "Nothing logged last week",
+    "app.nothing_last_month": "Nothing logged last month",
+    "app.same_last_week": "Same as last week",
+    "app.same_last_month": "Same as last month",
+    "app.vs_last_week": "{change}% vs last week",
+    "app.vs_last_month": "{change}% vs last month",
+    "app.total_income": "Total income",
+    "app.no_income": "No income in this period yet.",
+    "app.no_income_entries": "No income entries in this period.",
+    "app.add_income": "+ Add income",
+    "app.by_source": "By source",
+    "app.entries": "Entries",
+    "app.of_this_month": "{spent} of {limit} this month",
+    "app.no_limit": "No limit · {spent} spent this month",
+    "app.monthly_limit": "Monthly limit",
+    "app.monthly_limit_for": "Monthly limit for {label}",
+    "app.budget_saved": "Budget saved",
+    "app.budget_removed": "Budget removed",
+    "app.budgets": "Budgets",
+    "app.budgets_hint": "Monthly limits per category. You're warned at 80% and when you go over.",
+    "app.account_name": "Account name",
+    "app.restore": "Restore",
+    "app.make_default": "Make default",
+    "app.make_default_of": "Make {label} the default",
+    "app.default_set": "Default set",
+    "app.rename_of": "Rename {label}",
+    "app.archive_of": "Archive {label}",
+    "app.archive_confirm": "Archive {label}? It disappears from pickers; its history and balance stay.",
+    "app.new_account_placeholder": "New account, e.g. Savings",
+    "app.new_account_name": "New account name",
+    "app.accounts": "Accounts",
+    "app.accounts_hint": "Balance = income minus expenses, plus transfers in, minus transfers out. ⭐ is where new entries go.",
+    "app.transfer_between": "🔁 Transfer between accounts",
+    "app.account_added": "Account added",
+    "app.archived": "Archived",
+    "app.every_week": "Every week",
+    "app.every_month": "Every month",
+    "app.next_on": "next {day}",
+    "app.stop_repeating": "Stop repeating",
+    "app.stop_confirm": "Stop repeating this? Entries already logged stay.",
+    "app.stop": "Stop",
+    "app.nothing_repeats": "Nothing repeats yet. Pick Weekly or Monthly when you add an entry.",
+    "app.category_name": "Category name",
+    "app.hidden_mark": "(hidden)",
+    "app.show_of": "Show {label}",
+    "app.hide_of": "Hide {label}",
+    "app.visible_again": "Visible again",
+    "app.hidden_toast": "Hidden",
+    "app.new_category_expense": "New category, e.g. 🏠 Rent",
+    "app.new_category_income": "New category, e.g. 🏦 Interest",
+    "app.new_category_name": "New category name",
+    "app.category_type": "Category type",
+    "app.category_added": "Category added",
+    "app.currency": "Currency",
+    "app.pick": "Pick…",
+    "app.timezone": "Timezone",
+    "app.sent_to_chat": "Sent to your Telegram chat",
+    "app.accounts_sub": "Balances, default, add, rename, archive, transfers",
+    "app.settings": "Settings",
+    "app.preferences": "Preferences",
+    "app.timezone_sub": "When your week and month start, and when recaps arrive",
+    "app.weekly_recap": "Weekly recap",
+    "app.weekly_recap_sub": "Every Monday at 08:00 your time, compared with the week before",
+    "app.monthly_recap": "Monthly recap",
+    "app.monthly_recap_sub": "On the 1st at 08:00, for the month that just ended",
+    "app.categories": "Categories",
+    "app.recurring": "Recurring",
+    "app.data": "Data",
+    "app.export_csv": "Export CSV",
+    "app.export_sub": "All your entries, sent to your Telegram chat",
+    "app.export": "📤 Export",
+    "app.signed_in": "Signed in as {name}",
+    "app.you": "you",
+    "app.pick_currency_start": "Pick your currency to get started",
+})
+
+# What only the bot's admin reads stays English (it has no translations and needs none).
+USER_GATE_KEYS = ("gate.text", "gate.text_left", "gate.app_title", "gate.app_body", "gate.join", "gate.subscribed",
+                  "gate.youre_in", "gate.confirmed", "gate.get_started", "gate.still_not")
+
+
+def is_admin_key(key: str) -> bool:
+    if key.startswith(("admin.", "cmd.gate_")) or key in ("cmd.recap_now", "cmd.backup_now"):
+        return True
+    return key.startswith("gate.") and key not in USER_GATE_KEYS
+
+
+def translatable_keys():
+    """Every key a language file must have."""
+    return [key for key in EN if not is_admin_key(key)]
+
+
+def app_strings(lang: str) -> dict:
+    """The Mini App's texts ({name: text}), placeholders left for the app to fill."""
+    return {key[4:]: t(key, lang=lang) for key in EN if key.startswith("app.")}
+
+
+def table(lang: str) -> dict:
+    return EN if lang == i18n.DEFAULT else i18n.locale(lang).STRINGS
+
+
+def _render(text: str, lang: str, values: dict) -> str:
+    return text.format(**{k: i18n.LocalDate(v, lang) if isinstance(v, date) else v for k, v in values.items()})
 
 
 def t(key: str, lang: str = None, **values) -> str:
-    """The text for `key`, with {placeholders} filled in. Falls back to English for
-    a key a translation hasn't covered yet."""
-    table = LANGUAGES.get(lang or DEFAULT_LANGUAGE, EN)
-    text = table.get(key)
-    if text is None:
-        text = EN[key]  # a KeyError here means a typo in the key: tests/test_strings.py catches it
-    return text.format(**values) if values else text
+    """The text for `key` in `lang` (default: the language in force), with {placeholders}
+    filled in. A translation that is missing or broken falls back to English."""
+    lang = lang or i18n.current()
+    if lang != i18n.DEFAULT and i18n.supported(lang):
+        text = table(lang).get(key)
+        if text:
+            try:
+                return _render(text, lang, values) if values else text
+            except (KeyError, IndexError, ValueError) as e:
+                logger.error("Broken translation %s/%s: %r", lang, key, e)
+    text = EN[key]  # a KeyError here means a typo in the key: tests/test_strings.py catches it
+    return _render(text, i18n.DEFAULT, values) if values else text
+
+
+def variants(key: str) -> list:
+    """The text for `key` in every language: what a tapped keyboard button may say."""
+    return list(dict.fromkeys(t(key, lang=code) for code in i18n.CODES))
 
 
 def placeholders(text: str) -> set:

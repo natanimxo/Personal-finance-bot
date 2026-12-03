@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config
+from app.strings import t
 from app.db import init_db
 from app.services import accounts, export, prefs, transactions
 from tests.fake_telegram import UID, Harness, run
@@ -30,7 +31,7 @@ def rows(data: bytes):
 
 def test_csv_contents(db):
     table = rows(export.csv_bytes(UID))
-    assert table[0] == export.HEADER
+    assert table[0] == t("csv.header").split(",")
     assert table[1:] == [
         ["2026-11-01", "Income", "Salary", "Bank", "", "45000.00", "ETB", "November pay"],
         ["2026-11-03", "Expense", "Food", "ቴሌብር Telebirr", "", "-1500.50", "ETB", "Groceries, \"big\" shop"],
@@ -50,7 +51,7 @@ def test_csv_shape_for_spreadsheets(db):
 
 def test_empty_export_has_the_header(fresh_db):
     init_db()
-    assert rows(export.csv_bytes(UID)) == [export.HEADER]
+    assert rows(export.csv_bytes(UID)) == [t("csv.header").split(",")]
 
 
 def test_bot_sends_the_file(db):

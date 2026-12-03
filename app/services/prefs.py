@@ -4,8 +4,10 @@ There is no app-wide currency or timezone. Both are None until the user picks
 them (the bot asks on /start); until then amounts show without a currency code
 and dates use UTC.
 """
+from app import i18n
 from app.db import get_conn
-from app.services.validation import check_currency, check_timezone
+from app.services.validation import ValidationError, check_currency, check_timezone
+from app.strings import t
 
 _UNSET = object()
 
@@ -25,6 +27,42 @@ def get_prefs(user_id: int) -> dict:
         "monthly_recap_enabled": bool(row["monthly_recap_enabled"]) if row else True,
         "onboarded": bool(currency and zone),
     }
+
+
+def language_for(user_id: int, telegram_code: str = None) -> str:
+    """The user's language: the one they chose; else, for someone still setting up,
+    Telegram's language_code if we have it; else English."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT language, currency, timezone FROM user_prefs WHERE user_id = ?",
+                           (user_id,)).fetchone()
+    if row and row["language"]:
+        return i18n.detect(row["language"])
+    if row and row["currency"] and row["timezone"]:
+        return i18n.DEFAULT
+    return i18n.detect(telegram_code)
+
+
+def chosen_language(user_id: int):
+    with get_conn() as conn:
+        row = conn.execute("SELECT language FROM user_prefs WHERE user_id = ?", (user_id,)).fetchone()
+    return row["language"] if row else None
+
+
+def set_language(user_id: int, code: str) -> str:
+    """Save the user's language and use it for the rest of this task."""
+    if not i18n.supported(code):
+        raise ValidationError(t("error.language"), "language")
+    with get_conn() as conn:
+        conn.execute("INSERT INTO user_prefs (user_id, language) VALUES (?, ?) "
+                     "ON CONFLICT(user_id) DO UPDATE SET language = excluded.language", (user_id, code))
+    i18n.set_language(code)
+    return code
+
+
+def activate_language(user_id: int, telegram_code: str = None) -> str:
+    code = language_for(user_id, telegram_code)
+    i18n.set_language(code)
+    return code
 
 
 def is_onboarded(user_id: int) -> bool:

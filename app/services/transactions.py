@@ -3,7 +3,7 @@ bot and the Mini App can never disagree. Amounts are integer cents (amount_minor
 from datetime import date, datetime, timedelta, timezone
 
 from app.db import get_conn
-from app.services import accounts, budgets, catalog, categories, periods, validation
+from app.services import accounts, budgets, catalog, categories, names, periods, validation
 from app.services.periods import in_user_zone
 from app.strings import t
 
@@ -27,8 +27,13 @@ def _entry(row):
     entry["currency"] = entry.get("currency")  # None until the user picks one
     if entry["type"] == TRANSFER:
         entry["category_name"] = t("entry.transfer_category")
-    elif not entry.get("category_name"):
-        entry["category_name"] = catalog.label_for(entry["category"], entry["type"])
+    else:
+        stored = entry.get("category_name") or catalog.label_for(entry["category"], entry["type"])
+        entry["category_name"] = names.category(entry["type"], entry["category"], stored)
+    for field, key in (("account_name", "account"), ("to_account_name", "to_account")):
+        if entry.get(key):
+            stored = entry.get(field) or catalog.account_label(entry[key])
+            entry[field] = names.account(entry[key], stored)
     return entry
 
 

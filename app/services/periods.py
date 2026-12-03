@@ -150,12 +150,16 @@ MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", 
 
 
 def parse_user_date(text: str, now: datetime = None) -> date:
-    """today, yesterday, 2026-11-22, 22/11, 22/11/2026, 22-11, 22 Nov, Nov 22. Raises ValueError."""
+    """today, yesterday, 2026-11-22, 22/11, 22/11/2026, 22-11, 22 Nov, Nov 22, with the words and
+    month names in English or the user's language. Raises ValueError."""
+    from app import i18n
+
     t = (text or "").strip().lower()
     base = today(now)
-    if t in ("today", "now"):
+    loc = i18n.locale()
+    if t in ("today", "now", *loc.TODAY_WORDS):
         return base
-    if t == "yesterday":
+    if t == "yesterday" or t in loc.YESTERDAY_WORDS:
         return base - timedelta(days=1)
     try:
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t):
@@ -172,6 +176,14 @@ def parse_user_date(text: str, now: datetime = None) -> date:
             day_, mon, yr = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(4), m.group(6))
             d = date(int(yr) if yr else base.year, MONTHS[mon], int(day_))
             return d.replace(year=d.year - 1) if not yr and d > base else d
+        # month names in the user's language: "22 дек", "22 de diciembre"
+        m = re.fullmatch(r"(\d{1,2})\s+(?:de\s+)?(\D+?)\.?(?:\s+(?:de\s+)?(\d{4}))?", t)
+        if m:
+            for names in (loc.MONTHS, loc.MONTHS_SHORT):
+                for number, name in enumerate(names, 1):
+                    if m.group(2).strip() == name.lower().rstrip("."):
+                        d = date(int(m.group(3)) if m.group(3) else base.year, number, int(m.group(1)))
+                        return d.replace(year=d.year - 1) if not m.group(3) and d > base else d
     except (KeyError, ValueError):
         pass
     from app.strings import t

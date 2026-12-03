@@ -14,8 +14,7 @@ from telegram.warnings import PTBUserWarning
 from app.bot import handlers as h
 from app.bot import accounts_ui, categories_ui, edit, history, quick, recurring_ui, settings_ui
 from app.bot.keyboards import (
-    BTN_ACCOUNTS, BTN_ADD, BTN_ADD_INCOME, BTN_BUDGETS, BTN_CANCEL, BTN_HELP, BTN_HISTORY, BTN_SETTINGS, BTN_SUMMARY,
-    CB_FLOW_CANCEL, FLOW_TEXT, MENU_BUTTONS,
+    CB_FLOW_CANCEL, FLOW_TEXT, any_label,
 )
 from app.bot.errors import on_error
 from app.bot.membership import recheck_sub_callback, track_activity
@@ -25,7 +24,7 @@ FLOW_TIMEOUT = 10 * 60  # seconds an unfinished entry stays open
 
 # Buttons that open a plain screen. Add Expense / Add Income are entry points of the
 # flow itself, so tapping them mid-flow restarts the flow with that type (allow_reentry).
-SCREEN_BUTTONS = [BTN_HISTORY, BTN_SUMMARY, BTN_BUDGETS, BTN_ACCOUNTS, BTN_SETTINGS, BTN_HELP]
+SCREEN_BUTTONS = any_label("menu.history", "menu.summary", "menu.budgets", "menu.accounts", "menu.settings", "menu.help")
 
 
 def build_flows(timeout: int = FLOW_TIMEOUT) -> ConversationHandler:
@@ -36,8 +35,8 @@ def build_flows(timeout: int = FLOW_TIMEOUT) -> ConversationHandler:
         warnings.filterwarnings("ignore", message=r"If 'per_message=False'", category=PTBUserWarning)
         return ConversationHandler(
             entry_points=[
-                MessageHandler(filters.Text([BTN_ADD]), h.add_start),
-                MessageHandler(filters.Text([BTN_ADD_INCOME]), h.add_income_start),
+                MessageHandler(filters.Text(any_label("menu.add")), h.add_start),
+                MessageHandler(filters.Text(any_label("menu.add_income")), h.add_income_start),
                 CallbackQueryHandler(h.budget_start, pattern="^set_budget_start$"),
                 CallbackQueryHandler(edit.edit_text_start, pattern=r"^edf:(amount|note|date):\d+$"),
                 CallbackQueryHandler(accounts_ui.name_start, pattern=r"^acc:(add|ren:\w+)$"),
@@ -79,7 +78,7 @@ def build_flows(timeout: int = FLOW_TIMEOUT) -> ConversationHandler:
             },
             fallbacks=[
                 CommandHandler("cancel", h.cancel),
-                MessageHandler(filters.Text([BTN_CANCEL]), h.cancel),
+                MessageHandler(filters.Text(any_label("menu.cancel")), h.cancel),
                 CallbackQueryHandler(h.cancel, pattern=f"^{CB_FLOW_CANCEL}$"),
                 CommandHandler("start", h.leave_flow_for_menu),
                 MessageHandler(filters.Text(SCREEN_BUTTONS), h.leave_flow_for_menu),
@@ -118,13 +117,16 @@ def register_handlers(app, flow_timeout: int = FLOW_TIMEOUT):
     from app.bot.gate_health import on_my_chat_member
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
     app.add_handler(MessageHandler(filters.Document.ALL & filters.CaptionRegex(r"^/restore\b"), h.restore_upload))
-    app.add_handler(MessageHandler(filters.Text([BTN_HELP]), h.help_view))
-    app.add_handler(MessageHandler(filters.Text([BTN_HISTORY]), h.history_view))
-    app.add_handler(MessageHandler(filters.Text([BTN_SUMMARY]), h.summary_view))
-    app.add_handler(MessageHandler(filters.Text([BTN_BUDGETS]), h.budgets_view))
-    app.add_handler(MessageHandler(filters.Text([BTN_ACCOUNTS]), h.accounts_view))
-    app.add_handler(MessageHandler(filters.Text([BTN_SETTINGS]), settings_ui.settings_view))
+    app.add_handler(MessageHandler(filters.Text(any_label("menu.help")), h.help_view))
+    app.add_handler(MessageHandler(filters.Text(any_label("menu.history")), h.history_view))
+    app.add_handler(MessageHandler(filters.Text(any_label("menu.summary")), h.summary_view))
+    app.add_handler(MessageHandler(filters.Text(any_label("menu.budgets")), h.budgets_view))
+    app.add_handler(MessageHandler(filters.Text(any_label("menu.accounts")), h.accounts_view))
+    app.add_handler(MessageHandler(filters.Text(any_label("menu.settings")), settings_ui.settings_view))
     app.add_handler(CommandHandler("settings", settings_ui.settings_view))
+    app.add_handler(CommandHandler("language", settings_ui.language_command))
+    app.add_handler(CallbackQueryHandler(settings_ui.language_menu, pattern=r"^set:language$"))
+    app.add_handler(CallbackQueryHandler(settings_ui.language_chosen, pattern=r"^lang:[a-z]{2}$"))
     app.add_handler(CallbackQueryHandler(settings_ui.currency_menu, pattern=r"^set:currency$"))
     app.add_handler(CallbackQueryHandler(settings_ui.currency_chosen, pattern=r"^cur:[A-Z]{3}$"))
     app.add_handler(CallbackQueryHandler(settings_ui.toggle_recap, pattern=r"^set:m?recap$"))

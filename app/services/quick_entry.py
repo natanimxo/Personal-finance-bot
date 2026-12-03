@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from app import i18n
 from app.services import validation
 
 # Aliases for the built-in categories and accounts. Names a user gives their own
@@ -42,7 +43,7 @@ ACCOUNT_ALIASES = {
     "mobile_money": ["mpesa", "m-pesa", "mobile", "momo", "wallet", "telebirr", "airtel"],
 }
 
-AMOUNT = re.compile(r"^\s*(\+)?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)(?=\s|$)")
+AMOUNT = re.compile(r"^\s*(\+)?\s*(\d(?:[\d,.\u066b\u066c]*\d)?|\.\d+)(?=\s|$)")
 
 
 @dataclass
@@ -61,7 +62,7 @@ def looks_like_quick_entry(text: str) -> bool:
 
 
 def _norm(word: str) -> str:
-    return word.lower().strip(".,;:!?")
+    return word.lower().strip(".,;:!?\u060c\u061b\u061f\u1362\u1363")
 
 
 def _variants(name: str):
@@ -87,11 +88,26 @@ def _names_index(options):
     return index
 
 
+def _day_words(english: str) -> list:
+    """"today" / "yesterday" as written in English or in the user's language."""
+    loc = i18n.locale()
+    return [english, *(loc.TODAY_WORDS if english == "today" else loc.YESTERDAY_WORDS)]
+
+
+def category_words(type_: str, key: str) -> list:
+    """The words that mean a built-in category: English ones plus the user's language's."""
+    return [*CATEGORY_ALIASES[type_].get(key, []), *i18n.locale().CATEGORY_WORDS[type_].get(key, [])]
+
+
+def account_words(key: str) -> list:
+    return [*ACCOUNT_ALIASES.get(key, []), *i18n.locale().ACCOUNT_WORDS.get(key, [])]
+
+
 def user_accounts(user_id: int) -> dict:
     """{key: [the user's name for it, plus built-in aliases]} for this user's active accounts."""
     from app.services import accounts
 
-    return {key: [name, *ACCOUNT_ALIASES.get(key, [])] for key, name in accounts.choices(user_id)}
+    return {key: [name, *account_words(key)] for key, name in accounts.choices(user_id)}
 
 
 def parse(text: str, categories: dict = None, accounts: dict = None) -> Optional[Parsed]:
@@ -113,6 +129,7 @@ def parse(text: str, categories: dict = None, accounts: dict = None) -> Optional
     income_index = _names_index(categories.get("income", {}))
     account_index = _names_index(accounts)
 
+    day_words = {word: english for english in ("today", "yesterday") for word in _day_words(english)}
     type_ = "income" if plus else "expense"
     category = account = day = None
     note_words = []
@@ -125,9 +142,9 @@ def parse(text: str, categories: dict = None, accounts: dict = None) -> Optional
         elif category is None and not plus and w in income_index and w not in expense_index and not note_words:
             # "20000 salary": clearly income even without the +
             type_, category = "income", income_index[w]
-        elif day is None and w in ("yesterday", "today"):
+        elif day is None and w in day_words:
             from app.services import periods
-            day = periods.parse_user_date(w)
+            day = periods.parse_user_date(day_words[w])
         elif account is None and (w in account_index or w.replace("-", "") in account_index):
             account = account_index.get(w) or account_index[w.replace("-", "")]
         else:
@@ -142,5 +159,5 @@ def user_categories(user_id: int) -> dict:
     """{"expense": {key: [name, aliases...]}, "income": {...}} for this user's visible categories."""
     from app.services import categories
 
-    return {t: {key: [name, *CATEGORY_ALIASES[t].get(key, [])] for key, name in categories.choices(user_id, t)}
-            for t in ("expense", "income")}
+    return {kind: {key: [name, *category_words(kind, key)] for key, name in categories.choices(user_id, kind)}
+            for kind in ("expense", "income")}

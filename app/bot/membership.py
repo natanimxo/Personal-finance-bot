@@ -15,7 +15,7 @@ from functools import wraps
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
-from app import config
+from app import config, i18n
 from app.bot.keyboards import esc, main_menu_keyboard
 from app.db import db_call
 from app.services import gate, periods, prefs, users
@@ -352,16 +352,19 @@ def forget_active(user_id: int):
 
 async def track_activity(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Runs before every other handler (group -2): marks the sender active, and makes
-    their own timezone the one used for the rest of this update."""
+    their own timezone and language the ones used for the rest of this update."""
     user = update.effective_user
     if update.chat_member or update.my_chat_member:
+        i18n.set_language(i18n.DEFAULT)
         return  # someone joining / leaving a channel, not a user talking to the bot
     if user and not user.is_bot:
         await touch_user(user.id)
         # Looked up in a worker thread but set here, on the event loop, so it sticks.
         periods.set_zone(await db_call(periods.user_zone_name, user.id), user.id)
+        i18n.set_language(await db_call(prefs.language_for, user.id, user.language_code))
     else:
         periods.set_zone(periods.FALLBACK_ZONE)
+        i18n.set_language(i18n.DEFAULT)
 
 
 # ---------------------------------------------------------------------------
@@ -430,7 +433,7 @@ async def recheck_sub_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             from app.bot.onboarding import begin
 
             await query.edit_message_reply_markup(reply_markup=None)
-            await begin(context, update.effective_chat.id, p)
+            await begin(context, update.effective_chat.id, p, user_id)
             return
         await query.edit_message_text(t("gate.confirmed"))
         await context.bot.send_message(

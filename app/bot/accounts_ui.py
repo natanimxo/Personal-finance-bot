@@ -8,7 +8,7 @@ from telegram.ext import ContextTypes, ConversationHandler
 
 from app.bot.handlers import accounts_screen, entry_line
 from app.bot.quick import undo_keyboard
-from app.bot.keyboards import BTN_CANCEL, CB_FLOW_CANCEL, cancel_keyboard, esc, main_menu_keyboard, parse_amount
+from app.bot.keyboards import btn, CB_FLOW_CANCEL, cancel_keyboard, esc, main_menu_keyboard, parse_amount
 from app.db import db_call
 from app.services import accounts, transactions
 from app.services.validation import ValidationError, to_minor
@@ -77,7 +77,7 @@ async def name_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["account_naming"] = {"key": parts[2]}
         prompt = t("accounts.rename_prompt", name=esc(names.get(parts[2], parts[2])))
     await query.edit_message_text(prompt)
-    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("common.tap_cancel", cancel=BTN_CANCEL),
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("common.tap_cancel", cancel=btn("menu.cancel")),
                                    reply_markup=cancel_keyboard())
     return ACCOUNT_NAME
 
@@ -95,7 +95,7 @@ async def name_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
             account = await db_call(accounts.rename_account, update.effective_user.id, naming["key"], name)
             done = t("accounts.renamed", name=esc(account["name"]))
     except ValidationError as e:
-        await update.message.reply_text(t("common.try_another_name", error=esc(e), cancel=BTN_CANCEL))
+        await update.message.reply_text(t("common.try_another_name", error=esc(e), cancel=btn("menu.cancel")))
         return ACCOUNT_NAME
     context.user_data.pop("account_naming", None)
     await update.message.reply_text(done, reply_markup=main_menu_keyboard())
@@ -107,7 +107,7 @@ async def name_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # --- transfers: From -> To -> amount ----------------------------------------------------
 def _account_buttons(options, prefix: str):
     rows = [[InlineKeyboardButton(name, callback_data=f"{prefix}:{key}")] for key, name in options]
-    rows.append([InlineKeyboardButton(BTN_CANCEL, callback_data=CB_FLOW_CANCEL)])
+    rows.append([InlineKeyboardButton(btn("menu.cancel"), callback_data=CB_FLOW_CANCEL)])
     return InlineKeyboardMarkup(rows)
 
 
@@ -156,7 +156,7 @@ async def transfer_amount(update: Update, context: ContextTypes.DEFAULT_TYPE):
         entry = await db_call(transactions.add_transfer, update.effective_user.id, to_minor(amount),
                               transfer.get("from"), transfer.get("to"))
     except ValidationError as e:
-        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=BTN_CANCEL))
+        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=btn("menu.cancel")))
         return TRANSFER_AMOUNT
     context.user_data.pop("transfer", None)
     await update.message.reply_text(t("common.ok"), reply_markup=main_menu_keyboard())

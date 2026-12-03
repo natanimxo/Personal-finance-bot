@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from telegram.error import Forbidden
 from telegram.ext import ContextTypes
 
+from app import i18n
 from app.db import db_call
 from app.services import categories, periods, prefs, summaries, users
 from app.services.money import fmt
@@ -125,7 +126,7 @@ async def run_recap(context: ContextTypes.DEFAULT_TYPE, now: datetime = None, ra
         if not await is_subscribed(context, user_id):
             stats["not_subscribed"] += 1
             continue
-        with periods.use_zone(zone, user_id):
+        with periods.use_zone(zone, user_id), i18n.use(await db_call(prefs.language_for, user_id)):
             start, end = period_for(kind, now)
             text = await db_call(recap_text, user_id, start, end, kind)
         if not text:
