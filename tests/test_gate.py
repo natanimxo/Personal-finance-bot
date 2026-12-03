@@ -890,7 +890,7 @@ def test_gate_test_sends_the_blocked_users_message_with_real_buttons_and_the_lin
 def test_a_paused_channel_is_rechecked_even_on_a_freshly_booted_host(three, monkeypatch):
     """time.monotonic() starts near zero on a new machine: that must not look like "just checked"."""
     monkeypatch.setattr(config, "ADMIN_CHAT_ID", ADMIN)
-    monkeypatch.setattr(gate_health.time, "monotonic", lambda: 12.0)
+    monkeypatch.setattr(gate_health, "time", SimpleNamespace(monotonic=lambda: 12.0))   # not asyncio's clock
 
     async def scenario():
         async with Harness() as h:
