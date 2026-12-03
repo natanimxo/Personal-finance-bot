@@ -106,6 +106,10 @@ def register_handlers(app, flow_timeout: int = FLOW_TIMEOUT):
     app.add_handler(CommandHandler("help", h.help_view))
     app.add_handler(CommandHandler("recap_now", h.recap_now))
     app.add_handler(CommandHandler("backup_now", h.backup_now))
+    from app.bot import announce
+    app.add_handler(CommandHandler("announce_languages", announce.announce_command))
+    app.add_handler(CallbackQueryHandler(announce.announce_send, pattern=r"^announce:send$"))
+    app.add_handler(CallbackQueryHandler(announce.announce_language, pattern=r"^announce:language$"))
     from app.bot import gate_admin
     for name in ("gate_add", "gate_remove", "gate_list", "gate_status", "gate_stats", "gate_schedule", "gate_on",
                  "gate_off", "gate_links", "gate_test"):

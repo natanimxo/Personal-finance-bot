@@ -96,6 +96,8 @@ Admin only (the `ADMIN_CHAT_ID` account; anyone else gets no reply):
 
 - `/recap_now`: a preview of your own weekly recap (`/recap_now month` for the monthly one)
 - `/backup_now`: make a backup and send it to the admin chat
+- `/announce_languages`: preview the one-time "more languages" message and send it to every active user
+  (never twice to the same person)
 - `/gate_list`, `/gate_status`, `/gate_stats n`, `/gate_add`, `/gate_remove n`, `/gate_on`, `/gate_off`: manage the
   [channel gate](#the-channel-gate)
 - **Restore:** send a `.db` or `.db.gz` file with the caption /restore (see [Backups and restore](#backups-and-restore))

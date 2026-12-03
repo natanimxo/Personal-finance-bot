@@ -382,6 +382,17 @@ EN.update({
     "cmd.gate_schedule": "Channel gate: upcoming schedule (admin)",
     "cmd.gate_stats": "Channel gate: numbers for the last n days (admin)",
     "cmd.gate_test": "Channel gate: send me what a blocked user sees (admin)",
+    "cmd.announce_languages": "Tell existing users about the new languages (admin)",
+    "announce.languages": "🌐 <b>Wallet Buddy now speaks your language!</b>\nChoose English, አማርኛ, Kiswahili, "
+                          "العربية, Español, Português, Français or Русский.",
+    "announce.button": "🌐 Choose language",
+    "admin.announce_preview": "👆 This is the message. {count} people haven't had it yet.",
+    "admin.announce_send": "📣 Send to {count}",
+    "admin.announce_started": "📣 Sending… you'll get the numbers when it's done.",
+    "admin.announce_running": "It is already being sent.",
+    "admin.announce_nobody": "Everyone who can get it already has.",
+    "admin.announce_done": "📣 Done. Sent: {sent} · blocked the bot: {blocked} · failed: {failed} · "
+                           "unconfirmed: {unsure}\nRun /announce_languages again to retry the failed ones.",
     "cmd.gate_links": "Channel gate: check the join links (admin)",
     "cmd.gate_add": "Channel gate: add a channel (admin)",
     "cmd.gate_remove": "Channel gate: remove a channel (admin)",
@@ -761,7 +772,9 @@ USER_GATE_KEYS = ("gate.text", "gate.text_left", "gate.app_title", "gate.app_bod
 
 
 def is_admin_key(key: str) -> bool:
-    if key.startswith(("admin.", "cmd.gate_")) or key in ("cmd.recap_now", "cmd.backup_now"):
+    """Texts that stay English: the admin's, and the announcement, which is sent in English."""
+    if key.startswith(("admin.", "announce.", "cmd.gate_")) or key in ("cmd.recap_now", "cmd.backup_now",
+                                                                       "cmd.announce_languages"):
         return True
     return key.startswith("gate.") and key not in USER_GATE_KEYS
 
