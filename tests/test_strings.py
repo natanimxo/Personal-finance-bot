@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from app import strings
-from app.strings import EN, LANGUAGES, placeholders, t
+from app import i18n, strings
+from app.strings import EN, placeholders, t
 
 APP = Path(__file__).resolve().parent.parent / "app"
 SOURCES = {p: p.read_text(encoding="utf-8") for p in APP.rglob("*.py") if p.name != "strings.py"}
@@ -24,7 +24,14 @@ DYNAMIC = {
     "region.": ["africa", "americas", "asia", "europe", "oceania"],
     "settings.": ["weekly_on", "weekly_off", "monthly_on", "monthly_off"],
     "gate.alert_": ["not_admin", "no_invite"],
-    "cmd.": ["start", "help", "settings", "export", "cancel", "recap_now", "backup_now", "gate_status", "gate_list",
+    "account.": ["cash", "bank", "card", "mobile_money"],
+    "category.": [f"expense.{k}" for k in ("food", "transport", "bills", "shopping", "fun", "other")]
+                 + [f"income.{k}" for k in ("salary", "freelance", "business", "gift", "other")],
+    "date.": ["today", "yesterday", "other"],
+    "recurring.every_": ["weekly", "monthly"],
+    "flow.ask_": ["expense", "income"],
+    "flow.example_": ["expense", "income"],
+    "cmd.": ["start", "help", "settings", "language", "export", "cancel", "recap_now", "backup_now", "gate_status", "gate_list",
              "gate_schedule", "gate_stats", "gate_add", "gate_remove", "gate_on", "gate_off", "gate_links", "gate_test"],
 }
 
@@ -52,7 +59,7 @@ def test_every_key_the_code_uses_exists():
 def test_every_key_is_used():
     static, dynamic = used_keys()
     expanded = {p + s for p in dynamic for s in DYNAMIC[p]}
-    unused = EN.keys() - static - expanded
+    unused = {k for k in EN.keys() - static - expanded if not k.startswith("app.")}   # app.*: the Mini App's
     assert unused == set(), unused
 
 
@@ -67,17 +74,63 @@ def test_every_text_formats(key):
     assert text and "{" not in text
 
 
-def test_translations_have_the_same_keys_and_placeholders():
-    for lang, table in LANGUAGES.items():
-        assert table.keys() <= EN.keys(), lang
-        for key, value in table.items():
-            assert placeholders(value) == placeholders(EN[key]), (lang, key)
+OTHERS = [code for code in i18n.CODES if code != "en"]
 
 
-def test_a_missing_translation_falls_back_to_english(monkeypatch):
-    monkeypatch.setitem(strings.LANGUAGES, "xx", {"menu.add": "➕ Xx"})
-    assert t("menu.add", lang="xx") == "➕ Xx"
-    assert t("menu.help", lang="xx") == EN["menu.help"]
+def tags(text):
+    return sorted(re.findall(r"</?[a-z]+>", text))
+
+
+@pytest.mark.parametrize("code", OTHERS)
+def test_a_language_file_has_every_key_with_the_same_placeholders_and_formatting(code):
+    table = strings.table(code)
+    wanted = set(strings.translatable_keys())
+    assert wanted - table.keys() == set(), "missing translations"
+    assert table.keys() - EN.keys() == set(), "keys English does not have"
+    for key, value in table.items():
+        assert value.strip() or not EN[key].strip(), key
+        list(string.Formatter().parse(value))
+        assert placeholders(value) == placeholders(EN[key]), key
+        assert tags(value) == tags(EN[key]), key
+        values = {name: DUMMY.get(name, "x") for name in placeholders(value)}
+        value.format(**values) if "{day" not in value and "{since" not in value and "{start" not in value else None
+    # the code relies on these shapes
+    assert table["entry.word_logged"] in table["entry.logged"]
+    assert table["entry.logged"].startswith("{icon} ")
+    assert table["csv.header"].count(",") == EN["csv.header"].count(",")
+    assert len(table["bot.description"]) <= 512 and len(table["bot.short_description"]) <= 120
+    assert all(len(v) <= 256 for k, v in table.items() if k.startswith("cmd."))
+    menu = [v for k, v in table.items() if k.startswith("menu.") and k != "menu.button"]
+    assert len(menu) == len(set(menu))
+
+
+@pytest.mark.parametrize("code", OTHERS)
+def test_every_translation_formats_in_its_language(code):
+    for key in strings.translatable_keys():
+        values = {name: DUMMY.get(name, f"<{name}>") for name in placeholders(EN[key])}
+        with i18n.use(code):
+            text = t(key, **values) if values else t(key)
+        assert text and "{" not in text, key
+
+
+@pytest.mark.parametrize("code", OTHERS)
+def test_a_language_file_has_its_names_numbers_and_words(code):
+    loc = i18n.locale(code)
+    assert len(loc.MONTHS) == len(loc.MONTHS_SHORT) == 12 and len(loc.DAYS) == len(loc.DAYS_SHORT) == 7
+    assert loc.DECIMAL != loc.GROUP
+    assert set(loc.CATEGORY_WORDS["expense"]) == {"food", "transport", "bills", "shopping", "fun", "other"}
+    assert set(loc.CATEGORY_WORDS["income"]) == {"salary", "freelance", "business", "gift", "other"}
+    assert set(loc.ACCOUNT_WORDS) == {"cash", "bank", "card", "mobile_money"}
+    assert loc.TODAY_WORDS and loc.YESTERDAY_WORDS
+
+
+def test_a_missing_or_broken_translation_falls_back_to_english(monkeypatch):
+    table = strings.table("es")
+    monkeypatch.delitem(table, "menu.help")
+    monkeypatch.setitem(table, "accounts.added", "✅ {nombre}")
+    assert t("menu.help", lang="es") == EN["menu.help"]
+    assert t("accounts.added", lang="es", name="X") == EN["accounts.added"].format(name="X")
+    assert t("menu.add", lang="es") == table["menu.add"]
 
 
 SENDS = re.compile(r"""(?:reply_text|edit_message_text|\.answer|InlineKeyboardButton|KeyboardButton|ValidationError|"""

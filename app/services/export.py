@@ -15,9 +15,6 @@ from app.db import get_conn
 from app.services import accounts, catalog, categories, periods, prefs
 from app.strings import t
 
-HEADER = t("csv.header").split(",")
-
-
 
 def _safe(text: str) -> str:
     text = text or ""
@@ -34,7 +31,7 @@ def _amount(minor: int) -> str:
 def csv_bytes(user_id: int) -> bytes:
     currency = prefs.get_prefs(user_id)["currency"] or ""
     names = accounts.names(user_id)
-    labels = {t: categories.names(user_id, t) for t in catalog.TYPES}
+    labels = {kind: categories.names(user_id, kind) for kind in catalog.TYPES}
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT occurred_at, type, category, account, to_account, amount_minor, note FROM expenses "
@@ -43,7 +40,7 @@ def csv_bytes(user_id: int) -> bytes:
         ).fetchall()
     out = io.StringIO(newline="")
     writer = csv.writer(out, lineterminator="\r\n")
-    writer.writerow(HEADER)
+    writer.writerow(t("csv.header").split(","))
     for r in rows:
         if r["type"] == "transfer":
             category, signed = t("csv.transfer"), r["amount_minor"]

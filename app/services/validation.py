@@ -2,6 +2,7 @@
 import re
 from decimal import Decimal, InvalidOperation
 
+from app import i18n
 from app.services import catalog
 from app.strings import t
 
@@ -21,8 +22,22 @@ class ValidationError(ValueError):
 AmountError = ValidationError  # older name used by the bot
 
 
+def _normalise(text: str) -> str:
+    """The typed amount as plain "1500.50". Where the language writes decimals with a
+    comma, "12,50" and "1.500,00" mean what they say; "1,500" and "1.500" stay 1500."""
+    cleaned = re.sub(r"[\s\u066c]", "", str(text)).replace("\u066b", ".")
+    if i18n.locale().DECIMAL != ",":
+        return cleaned.replace(",", "")
+    if "," in cleaned and "." in cleaned:
+        thousands = "," if cleaned.rfind(".") > cleaned.rfind(",") else "."
+        return cleaned.replace(thousands, "").replace(",", ".")
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", cleaned):
+        return re.sub(r"[.,]", "", cleaned)
+    return cleaned.replace(",", ".")
+
+
 def _decimal(text: str) -> Decimal:
-    cleaned = str(text).strip().replace(",", "").replace(" ", "").replace("\u00a0", "")
+    cleaned = _normalise(text)
     if not re.fullmatch(r"\d+(\.\d+)?|\.\d+", cleaned):
         raise ValidationError(t("error.not_amount"), "amount")
     value = Decimal(cleaned)
@@ -50,6 +65,8 @@ def parse_amount_minor(value) -> int:
             value = format(Decimal(str(value)).normalize(), "f")
         except InvalidOperation:
             raise ValidationError(t("error.not_amount"), "amount")
+        with i18n.use("en"):   # a number, not typed text: its dot is the decimal point
+            return int(_decimal(value) * 100)
     return int(_decimal(value) * 100)
 
 

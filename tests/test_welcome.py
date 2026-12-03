@@ -77,7 +77,9 @@ def test_new_users_get_the_welcome_after_currency_and_timezone(db, app_url):
     async def scenario():
         async with Harness(setup=None) as h:
             out = await h.text("/start")
-            assert "Which currency" in out.texts[0] and WELCOME not in out.texts   # setup comes first
+            assert "Which language" in out.texts[0] and WELCOME not in out.texts   # setup comes first
+            out = await h.tap("ob:lang:en")
+            assert "Which currency" in out.texts[-1]
             await h.tap("ob:cur:USD")
             out = await h.tap("tz:z:Europe/Berlin")
             assert out.texts[1] == "🎉 All set! Your week starts on Monday and recaps arrive at 08:00 your time."

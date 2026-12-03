@@ -4,7 +4,7 @@ import html
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, WebAppInfo
 from telegram.ext import filters
 
-from app.strings import t
+from app.strings import t, variants
 
 # ---------------------------------------------------------------------------
 # Main menu (the labels are also what the handlers match on)
@@ -20,7 +20,26 @@ BTN_SETTINGS = t("menu.settings")
 BTN_CANCEL = t("menu.cancel")
 
 MENU_BUTTONS = [BTN_ADD, BTN_ADD_INCOME, BTN_HISTORY, BTN_SUMMARY, BTN_BUDGETS, BTN_ACCOUNTS, BTN_SETTINGS, BTN_HELP]
-MENU_OR_CANCEL = filters.Text(MENU_BUTTONS + [BTN_CANCEL])
+
+
+# The BTN_* constants are the English labels. A user's keyboard is in their own
+# language (btn), and a tap is recognised in any language (any_label): the keyboard
+# on screen may be older than their last language change.
+MENU_KEYS = ["menu.add", "menu.add_income", "menu.history", "menu.summary", "menu.budgets", "menu.accounts",
+             "menu.settings", "menu.help"]
+
+
+def btn(key: str) -> str:
+    return t(key)
+
+
+def any_label(*keys) -> list:
+    return [label for key in keys for label in variants(key)]
+
+
+ALL_MENU_LABELS = frozenset(any_label(*MENU_KEYS))
+CANCEL_LABELS = frozenset(any_label("menu.cancel"))
+MENU_OR_CANCEL = filters.Text(sorted(ALL_MENU_LABELS | CANCEL_LABELS))
 # Free text typed during a guided flow (amount / note), excluding commands and buttons.
 FLOW_TEXT = filters.TEXT & ~filters.COMMAND & ~MENU_OR_CANCEL
 
@@ -49,23 +68,24 @@ BTN_OPEN_APP = t("menu.open_app")
 
 
 def main_menu_keyboard():
-    rows = [[BTN_ADD, BTN_ADD_INCOME], [BTN_HISTORY, BTN_SUMMARY], [BTN_BUDGETS, BTN_ACCOUNTS], [BTN_SETTINGS, BTN_HELP]]
+    labels = [btn(key) for key in MENU_KEYS]
+    rows = [labels[i:i + 2] for i in range(0, len(labels), 2)]
     from app.web.server import mini_app_url
 
     url = mini_app_url()
     if url:  # Telegram only opens Mini Apps over https
-        rows[-1].append(KeyboardButton(BTN_OPEN_APP, web_app=WebAppInfo(url=url)))
+        rows[-1].append(KeyboardButton(btn("menu.open_app"), web_app=WebAppInfo(url=url)))
     return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
 def cancel_keyboard():
-    return ReplyKeyboardMarkup([[BTN_CANCEL]], resize_keyboard=True)
+    return ReplyKeyboardMarkup([[btn("menu.cancel")]], resize_keyboard=True)
 
 
 def _grid(buttons, with_cancel: bool):
     rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     if with_cancel:
-        rows.append([InlineKeyboardButton(BTN_CANCEL, callback_data=CB_FLOW_CANCEL)])
+        rows.append([InlineKeyboardButton(btn("menu.cancel"), callback_data=CB_FLOW_CANCEL)])
     return InlineKeyboardMarkup(rows)
 
 
@@ -84,15 +104,15 @@ def category_keyboard(prefix: str, options):
     return _grid(buttons, with_cancel=True)
 
 
-DATE_CHOICES = [("today", t("date.today")), ("yesterday", t("date.yesterday")), ("other", t("date.other"))]
+DATE_CHOICES = ("today", "yesterday", "other")
 
 
 def note_keyboard(skip_data: str, day_choice: str = "today"):
     """Skip / Cancel, plus the date: Today (default), Yesterday or Other date."""
-    dates = [InlineKeyboardButton(("✓ " if key == day_choice else "") + label, callback_data=f"fdate:{key}")
-             for key, label in DATE_CHOICES]
+    dates = [InlineKeyboardButton(("✓ " if key == day_choice else "") + t(f"date.{key}"), callback_data=f"fdate:{key}")
+             for key in DATE_CHOICES]
     return InlineKeyboardMarkup(
         [dates,
          [InlineKeyboardButton(t("flow.skip"), callback_data=skip_data),
-          InlineKeyboardButton(BTN_CANCEL, callback_data=CB_FLOW_CANCEL)]]
+          InlineKeyboardButton(btn("menu.cancel"), callback_data=CB_FLOW_CANCEL)]]
     )

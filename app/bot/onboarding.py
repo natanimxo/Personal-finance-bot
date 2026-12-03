@@ -1,11 +1,12 @@
-"""First start: every new user picks their currency and timezone before anything else.
+"""First start: every new user picks their language, currency and timezone before anything else.
 
 There is no app-wide currency or timezone, so until a user has both, every
 update they send (after they've joined the channel) is answered with the next
 setup question instead. The same timezone picker is reused from ⚙️ Settings.
 
-    1/2 currency: a button per common currency, or ✏️ Other and a typed code
-    2/2 timezone: 📍 share location, a region then a city, or a typed city / UTC+3
+    1/3 language: a button per language, Telegram's own highlighted
+    2/3 currency: a button per common currency, or ✏️ Other and a typed code
+    3/3 timezone: 📍 share location, a region then a city, or a typed city / UTC+3
 
 The questions are buttons, so the answers come in as callbacks (ob:… for the
 currency, tz:… for the timezone). Typed answers and a shared location are only
@@ -19,7 +20,8 @@ from telegram import (
 )
 from telegram.ext import ApplicationHandlerStop, ContextTypes
 
-from app.bot.keyboards import BTN_CANCEL, MENU_BUTTONS, esc, main_menu_keyboard
+from app.bot.keyboards import ALL_MENU_LABELS, CANCEL_LABELS, btn, esc, main_menu_keyboard
+from app import i18n
 from app.db import db_call
 from app.services import accounts, catalog, periods, prefs, timezones
 from app.services.money import fmt
@@ -67,15 +69,41 @@ async def ask_timezone(context: ContextTypes.DEFAULT_TYPE, chat_id: int, mode: s
     context.user_data["setup"] = {"mode": mode, "step": "timezone"}
     rows = [[KeyboardButton(t("onboard.share_location"), request_location=True)]]
     if mode == "settings":
-        rows.append([BTN_CANCEL])
+        rows.append([btn("menu.cancel")])
     await context.bot.send_message(chat_id=chat_id, text=t("onboard.timezone"),
                                    reply_markup=ReplyKeyboardMarkup(rows, resize_keyboard=True, one_time_keyboard=True))
     await context.bot.send_message(chat_id=chat_id, text=t("onboard.pick_region"), reply_markup=regions_keyboard())
 
 
-async def begin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, p: dict):
-    """Ask whichever of the two is still missing."""
-    if not p["currency"]:
+async def ask_language(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
+    """The first question, with the language Telegram reports already highlighted."""
+    from app.bot.settings_ui import language_keyboard
+
+    context.user_data["setup"] = {"mode": "onboard", "step": "language"}
+    await context.bot.send_message(chat_id=chat_id, text=t("onboard.language"),
+                                   reply_markup=language_keyboard("ob:lang", i18n.current()))
+
+
+async def _language_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE, code: str):
+    from app.bot.settings_ui import apply_menu_button
+
+    user_id = update.effective_user.id
+    await db_call(prefs.set_language, user_id, code)
+    i18n.set_language(code)   # db_call ran in a worker thread: set it here too
+    context.user_data.pop("setup", None)
+    await update.callback_query.edit_message_text(t("lang.set", name=i18n.NAMES[code]))
+    await apply_menu_button(context.bot, update.effective_chat.id)
+    p = await db_call(prefs.get_prefs, user_id)
+    if p["onboarded"]:
+        return
+    await begin(context, update.effective_chat.id, p, user_id)
+
+
+async def begin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, p: dict, user_id: int):
+    """Ask whichever of the three is still missing."""
+    if not p["currency"] and not await db_call(prefs.chosen_language, user_id):
+        await ask_language(context, chat_id)
+    elif not p["currency"]:
         await ask_currency(context, chat_id)
     else:
         await ask_timezone(context, chat_id)
@@ -143,7 +171,11 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data
     await query.answer()
-    if data == "ob:cur:other":
+    if data.startswith("ob:lang:"):
+        code = data.split(":", 2)[2]
+        if i18n.supported(code):
+            await _language_chosen(update, context, code)
+    elif data == "ob:cur:other":
         context.user_data["setup"] = {"mode": "onboard", "step": "currency"}
         await query.edit_message_text(t("onboard.type_currency"))
     elif data.startswith("ob:cur:"):
@@ -163,6 +195,9 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def _typed(update: Update, context: ContextTypes.DEFAULT_TYPE, state: dict):
     text = update.message.text
+    if state["step"] == "language":   # buttons only: ask again
+        await ask_language(context, update.effective_chat.id)
+        return
     if state["step"] == "currency":
         try:
             await _currency_chosen(update, context, text)
@@ -197,9 +232,9 @@ async def gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
             raise ApplicationHandlerStop
         if message.text:
             text = message.text.strip()
-            moving_on = text in MENU_BUTTONS or text.startswith("/")
+            moving_on = text in ALL_MENU_LABELS or text.startswith("/")
             if state["mode"] == "settings":
-                if text == BTN_CANCEL:
+                if text in CANCEL_LABELS:
                     context.user_data.pop("setup", None)
                     await message.reply_text(t("flow.cancelled_inline"), reply_markup=main_menu_keyboard())
                     raise ApplicationHandlerStop
@@ -228,5 +263,5 @@ async def gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer()
     if state and not message:
         raise ApplicationHandlerStop  # a stray tap while a question is open
-    await begin(context, chat.id, p)
+    await begin(context, chat.id, p, user.id)
     raise ApplicationHandlerStop

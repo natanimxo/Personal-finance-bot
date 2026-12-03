@@ -1,14 +1,19 @@
 """The bot's ⚙️ Settings: currency, timezone, recaps, categories, recurring entries, export."""
+import logging
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes, ConversationHandler
 
-from app.bot.keyboards import BTN_CANCEL, cancel_keyboard, esc, main_menu_keyboard
+from app.bot.keyboards import btn, cancel_keyboard, esc, main_menu_keyboard
 from app.bot.membership import require_subscription
+from app import i18n
 from app.db import db_call
 from app.services import catalog, prefs, timezones
 from app.services.money import fmt
 from app.services.validation import ValidationError
 from app.strings import t
+
+logger = logging.getLogger(__name__)
 
 SETTINGS_CURRENCY = 60
 CURRENCIES = catalog.COMMON_CURRENCIES
@@ -20,12 +25,14 @@ async def settings_screen(user_id: int):
     on_off = lambda on: t("common.on") if on else t("common.off")  # noqa: E731
     text = t(
         "settings.screen",
+        language=i18n.NAMES[i18n.current()],
         currency=esc(p["currency"] or t("settings.not_set")), example=esc(fmt(150000, p["currency"])),
         zone=esc(zone or t("settings.not_set")), offset=timezones.offset_label(zone or "UTC"),
         time=timezones.local_time(zone or "UTC"),
         weekly=on_off(p["recap_enabled"]), monthly=on_off(p["monthly_recap_enabled"]),
     )
     kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton(t("settings.language_button"), callback_data="set:language")],
         [InlineKeyboardButton(t("settings.currency_button"), callback_data="set:currency"),
          InlineKeyboardButton(t("settings.timezone_button"), callback_data="tz:settings")],
         [InlineKeyboardButton(t("settings.weekly_button", state=on_off(not p["recap_enabled"])), callback_data="set:recap"),
@@ -47,6 +54,62 @@ async def settings_view(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def _refresh(query, user_id: int, note: str = ""):
     text, kb = await settings_screen(user_id)
     await query.edit_message_text((note + "\n\n" if note else "") + text, reply_markup=kb)
+
+
+def language_keyboard(prefix: str, current: str, back: bool = False):
+    """One button per language, in its own name; the current (or detected) one is marked."""
+    buttons = [InlineKeyboardButton(("✅ " if code == current else f"{i18n.FLAGS[code]} ") + name,
+                                    callback_data=f"{prefix}:{code}") for code, name in i18n.NAMES.items()]
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    if back:
+        rows.append([InlineKeyboardButton(t("common.back"), callback_data="set:back")])
+    return InlineKeyboardMarkup(rows)
+
+
+@require_subscription
+async def language_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text(t("lang.choose"),
+                                              reply_markup=language_keyboard("lang", i18n.current()))
+
+
+async def language_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(t("lang.choose"), reply_markup=language_keyboard("lang", i18n.current(), back=True))
+
+
+async def apply_menu_button(bot, chat_id: int):
+    """Telegram's menu button next to the message box, in this user's language."""
+    from telegram import MenuButtonWebApp, WebAppInfo
+
+    from app.web.server import mini_app_url
+
+    url = mini_app_url()
+    if not url:
+        return
+    try:
+        await bot.set_chat_menu_button(chat_id=chat_id, menu_button=MenuButtonWebApp(
+            text=t("menu.button"), web_app=WebAppInfo(url=url)))
+    except Exception as e:  # never worth failing a language change
+        logger.warning("Couldn't set the menu button for %s: %s", chat_id, e)
+
+
+async def language_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    code = query.data.split(":", 1)[1]
+    if not i18n.supported(code):
+        await query.answer()
+        return
+    await db_call(prefs.set_language, update.effective_user.id, code)
+    i18n.set_language(code)   # db_call ran in a worker thread: set it here too
+    await query.answer()
+    await query.edit_message_text(t("lang.set", name=i18n.NAMES[code]))
+    # the reply keyboard in the new language, then Settings again
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("menu.hint"),
+                                   reply_markup=main_menu_keyboard())
+    await apply_menu_button(context.bot, update.effective_chat.id)
+    text, kb = await settings_screen(update.effective_user.id)
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=text, reply_markup=kb)
 
 
 async def currency_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -88,7 +151,7 @@ async def other_currency_start(update: Update, context: ContextTypes.DEFAULT_TYP
     query = update.callback_query
     await query.answer()
     await query.edit_message_text(t("settings.type_currency"))
-    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("common.tap_cancel", cancel=BTN_CANCEL),
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("common.tap_cancel", cancel=btn("menu.cancel")),
                                    reply_markup=cancel_keyboard())
     return SETTINGS_CURRENCY
 
@@ -97,7 +160,7 @@ async def other_currency_received(update: Update, context: ContextTypes.DEFAULT_
     try:
         p = await db_call(prefs.set_prefs, update.effective_user.id, update.message.text)
     except ValidationError as e:
-        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=BTN_CANCEL))
+        await update.message.reply_text(t("common.try_again", error=esc(e), cancel=btn("menu.cancel")))
         return SETTINGS_CURRENCY
     await update.message.reply_text(t("settings.currency_set", code=esc(p["currency"])), reply_markup=main_menu_keyboard())
     text, kb = await settings_screen(update.effective_user.id)

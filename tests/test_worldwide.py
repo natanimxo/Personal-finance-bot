@@ -33,7 +33,9 @@ def test_first_start_asks_currency_then_timezone(db):
     async def scenario():
         async with Harness(setup=None) as h:
             out = await h.text("/start")
-            assert "Which currency" in out.texts[0]
+            assert "Which language" in out.texts[0]
+            out = await h.tap("ob:lang:en")
+            assert "Which currency" in out.texts[-1]
             assert {"ob:cur:USD", "ob:cur:EUR", "ob:cur:INR", "ob:cur:other"} <= {b["callback_data"] for b in out.buttons()}
 
             out = await h.tap("ob:cur:EUR")
@@ -62,7 +64,10 @@ def test_nothing_works_until_setup_is_done(db):
     async def scenario():
         async with Harness(setup=None) as h:
             out = await h.text(BTN_HISTORY)
-            assert "Which currency" in out.texts[0]
+            assert "Which language" in out.texts[0]
+            out = await h.text("500 food lunch")
+            assert "Which language" in out.texts[0]               # typed text re-asks the language
+            await h.tap("ob:lang:en")
             out = await h.text("500 food lunch")
             assert "3-letter" in out.texts[0]                      # taken as a (bad) currency answer
             assert transactions.list_recent(UID) == []

@@ -17,6 +17,36 @@
 
   const state = { me: null, period: "week", route: "home", currency: "" };  // the user's own; "" until picked
 
+  // ---------------------------------------------------------------- language
+  // Every label comes from the server (app.* in app/strings.py and app/locales/). The few
+  // below are only for when the server can't be reached at all.
+  let L = { lang: "en", dir: "ltr", decimal: ".", group: ",", languages: [],
+    strings: { wrong: "Something went wrong", please_try_again: "Please try again.", try_again: "Try again" } };
+
+  const T = (name, vars = {}) => String(L.strings[name] ?? name).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  const dateLocale = () => (L.lang === "ar" ? "ar-u-nu-latn" : L.lang);
+
+  function setDirection(lang) {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  }
+
+  function setLanguage(data) {
+    L = { lang: data.lang, dir: data.dir, decimal: data.decimal, group: data.group, strings: data.strings, languages: data.languages };
+    setDirection(data.lang);
+    const names = { home: "tab_home", transactions: "tab_history", budgets: "tab_budgets", income: "tab_income", settings: "tab_settings" };
+    tabs.querySelectorAll("button[data-route]").forEach((b) => (b.lastElementChild.textContent = T(names[b.dataset.route])));
+  }
+
+  function telegramLanguage() {
+    try {
+      return JSON.parse(new URLSearchParams(initData).get("user")).language_code || "";
+    } catch (_) { return ""; }
+  }
+
+  // An amount in a text box, with the language's decimal mark.
+  const inputAmount = (minor) => (minor / 100).toFixed(2).replace(".", L.decimal);
+
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs = {}, ...children) {
     const el = document.createElement(tag);
@@ -37,11 +67,12 @@
   // Same format as the bot (app/services/money.py): "USD 1,500", "USD 1,500.50", "−USD 200",
   // or just "1,500" before the user has picked a currency.
   function money(minor, { sign = false } = {}) {
-    const n = Math.abs(minor) / 100;
-    const cents = Math.abs(minor) % 100 !== 0;
-    const text = n.toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 });
+    const abs = Math.abs(minor);
+    const whole = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, L.group);
+    const text = whole + (abs % 100 ? L.decimal + String(abs % 100).padStart(2, "0") : "");
     const prefix = sign ? (minor > 0 ? "+" : minor < 0 ? "−" : "") : (minor < 0 ? "−" : "");
-    return `${prefix}${state.currency ? state.currency + " " : ""}${text}`;
+    const out = `${prefix}${state.currency ? state.currency + " " : ""}${text}`;
+    return L.dir === "rtl" ? `\u2066${out}\u2069` : out;   // keep sign, currency and digits in order
   }
 
   function haptic(kind) {
@@ -57,9 +88,9 @@
       undoAction = null;
       toastEl.append(h("button", { class: "toast-action", onclick: async () => {
         toastEl.hidden = true;
-        try { await api(`/api/transactions/${id}`, { method: "DELETE" }); toast("Undone"); go(state.route); }
+        try { await api(`/api/transactions/${id}`, { method: "DELETE" }); toast(T("undone")); go(state.route); }
         catch (err) { toast(err.message); }
-      } }, "Undo"));
+      } }, T("undo")));
     }
     toastEl.className = "toast " + kind;
     toastEl.hidden = false;
@@ -76,7 +107,7 @@
 
   function localDay(isoDate) {  // "2026-11-22" -> "Sun, Nov 22, 2026"
     const [y, m, d] = isoDate.split("-").map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    return new Date(y, m - 1, d).toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   }
 
   function todayIso() {
@@ -93,7 +124,7 @@
   function warningText(w) {
     if (!w) return "";
     const used = `${money(w.spent_minor)} / ${money(w.limit_minor)}`;
-    return w.level === "over" ? `Over budget on ${w.label}: ${used}` : `${w.percent}% of your ${w.label} budget used (${used})`;
+    return T(w.level === "over" ? "over_budget" : "near_budget", { label: w.label, used, percent: w.percent });
   }
 
   // Opens a link. A plain <a href> to t.me often does nothing inside a Mini App, so inside Telegram a
@@ -112,7 +143,7 @@
   // ---------------------------------------------------------------- API
   class ApiError extends Error {
     constructor(status, body) {
-      super((body && (body.error || (body.detail && body.detail.error))) || `Request failed (${status})`);
+      super((body && (body.error || (body.detail && body.detail.error))) || T("request_failed", { status }));
       this.status = status;
       this.body = body;
     }
@@ -184,7 +215,7 @@
   });
 
   async function render(view, params) {
-    screen.replaceChildren(h("div", { class: "spinner", "aria-label": "Loading" }));
+    screen.replaceChildren(h("div", { class: "spinner", "aria-label": T("loading") }));
     try {
       const content = await view(params);
       if (content) screen.replaceChildren(content);
@@ -200,6 +231,7 @@
     if (err instanceof ApiError && err.status === 403 && err.body && err.body.detail && err.body.detail.error === "not_subscribed") {
       // Every text comes from the server's strings file (app/strings.py).
       const d = err.body.detail;
+      if (d.lang) setDirection(d.lang);
       const link = d.join_link;
       screen.replaceChildren(h("div", { class: "state join" },
         h("h1", {}, d.title),
@@ -212,35 +244,35 @@
     if (err instanceof ApiError && err.status === 401) {
       screen.replaceChildren(h("div", { class: "state" },
         h("div", { class: "big" }, "📱"),
-        h("h1", {}, "Open this from the bot"),
-        h("p", {}, insideTelegram ? "Your session expired. Close and reopen the app." : "This app works inside Telegram: open it from the bot's menu button.")));
+        h("h1", {}, T("open_from_bot")),
+        h("p", {}, T(insideTelegram ? "session_expired" : "only_in_telegram"))));
       return;
     }
     screen.replaceChildren(h("div", { class: "state" },
       h("div", { class: "big" }, "⚠️"),
-      h("h1", {}, "Something went wrong"),
-      h("p", {}, err.message || "Please try again."),
-      h("button", { class: "btn", onclick: () => go(state.route) }, "Try again")));
+      h("h1", {}, T("wrong")),
+      h("p", {}, err.message || T("please_try_again")),
+      h("button", { class: "btn", onclick: () => (state.me ? go(state.route) : boot()) }, T("try_again"))));
   }
 
   // ---------------------------------------------------------------- Home
   async function viewHome() {
     const data = await api(`/api/summary?period=${state.period}`);
-    setMainButton("Add entry", () => go("add"));
+    setMainButton(T("add_entry"), () => go("add"));
 
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "Period" },
+    const seg = h("div", { class: "seg", role: "group", "aria-label": T("period") },
       ["week", "month"].map((p) => h("button", {
         "aria-pressed": String(state.period === p),
         onclick: () => { state.period = p; go("home"); },
-      }, p === "week" ? "This week" : "This month")));
+      }, T(p === "week" ? "this_week" : "this_month"))));
 
     const net = data.net_minor;
     const stats = h("div", { class: "stats" },
-      h("div", { class: "stat" }, h("div", { class: "label" }, "Income"), h("div", { class: "value amount income" }, money(data.income_minor))),
-      h("div", { class: "stat" }, h("div", { class: "label" }, "Expenses"), h("div", { class: "value" }, money(data.expense_minor))),
+      h("div", { class: "stat" }, h("div", { class: "label" }, T("income")), h("div", { class: "value amount income" }, money(data.income_minor))),
+      h("div", { class: "stat" }, h("div", { class: "label" }, T("expenses")), h("div", { class: "value" }, money(data.expense_minor))),
       h("div", { class: "stat wide" },
-        h("div", {}, h("div", { class: "label" }, "Net"),
-          data.savings_rate !== null ? h("div", { class: "note" }, `Savings rate ${Math.round(data.savings_rate)}%`) : null),
+        h("div", {}, h("div", { class: "label" }, T("net")),
+          data.savings_rate !== null ? h("div", { class: "note" }, T("savings_rate", { rate: Math.round(data.savings_rate) })) : null),
         h("div", { class: "value amount " + (net < 0 ? "neg" : "income") }, money(net, { sign: true }))));
 
     const maxCat = Math.max(1, ...data.by_category.map((c) => c.total_minor));
@@ -248,19 +280,19 @@
       ? h("div", { class: "list" }, data.by_category.map((c) => h("div", { class: "bar-row" },
           h("div", { class: "bar-head" }, h("span", {}, c.label), h("span", { class: "amount" }, money(c.total_minor))),
           h("div", { class: "track" }, h("div", { class: "fill", style: `width:${(c.total_minor / maxCat) * 100}%` })))))
-      : h("div", { class: "card empty" }, "No spending in this period yet.");
+      : h("div", { class: "card empty" }, T("no_spending"));
 
     const withLimits = data.budgets.filter((b) => b.limit_minor);
     const budgetList = withLimits.length
       ? h("div", { class: "list" }, withLimits.map(budgetBar))
       : h("button", { class: "card row", onclick: () => go("budgets") },
-          h("span", { class: "main" }, "Set a monthly budget"), h("span", { class: "hint" }, "›"));
+          h("span", { class: "main" }, T("set_budget")), h("span", { class: "hint" }, "›"));
 
     const accounts = h("div", { class: "list" }, data.accounts.filter((a) => !a.archived || a.balance_minor).map((a) => h("div", { class: "row" },
       h("span", { class: "main title" }, a.label, a.is_default ? " ⭐" : ""),
       h("span", { class: "amount " + (a.balance_minor < 0 ? "neg" : "") }, money(a.balance_minor)))));
 
-    const quickInput = h("input", { class: "input", placeholder: "Quick add: 500 food lunch", "aria-label": "Quick add",
+    const quickInput = h("input", { class: "input", placeholder: T("quick_placeholder"), "aria-label": T("quick_label"),
       enterkeyhint: "done", autocomplete: "off" });
     const quickForm = h("form", { class: "quick", onsubmit: async (e) => {
       e.preventDefault();
@@ -271,15 +303,15 @@
         if (res.draft) { go("add", { draft: res.draft }); return; }
         haptic(res.warning ? "warning" : "success");
         undoAction = res.entry.id;  // set before toast() so this toast gets the Undo button
-        toast(res.warning ? warningText(res.warning) : `Added ${res.entry.category_label} ${money(res.entry.amount_minor)}`, res.warning ? "warn" : "");
+        toast(res.warning ? warningText(res.warning) : T("added_entry", { category: res.entry.category_label, amount: money(res.entry.amount_minor) }), res.warning ? "warn" : "");
         go("home");
       } catch (err) { haptic("error"); toast(err.message); }
-    } }, quickInput, h("button", { class: "btn", type: "submit" }, "Add"));
+    } }, quickInput, h("button", { class: "btn", type: "submit" }, T("add")));
 
     return h("div", {}, seg, quickForm, stats,
-      h("h2", {}, "Spending by category"), spending,
-      h("h2", {}, "Budgets this month"), budgetList,
-      h("h2", {}, "Account balances"), accounts);
+      h("h2", {}, T("spending_by_category")), spending,
+      h("h2", {}, T("budgets_this_month")), budgetList,
+      h("h2", {}, T("account_balances")), accounts);
   }
 
   function budgetBar(b) {
@@ -287,7 +319,7 @@
     const cls = pct > 100 ? "over" : pct >= 80 ? "warn" : "";
     return h("div", { class: "bar-row" },
       h("div", { class: "bar-head" }, h("span", {}, b.label),
-        h("span", { class: "hint" }, `${money(b.spent_minor)} of ${money(b.limit_minor)}`)),
+        h("span", { class: "hint" }, T("of", { spent: money(b.spent_minor), limit: money(b.limit_minor) }))),
       h("div", { class: "track", role: "progressbar", "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100 },
         h("div", { class: "fill " + cls, style: `width:${Math.min(pct, 100)}%` })));
   }
@@ -296,7 +328,7 @@
   const filters = { type: "", category: "", account: "", from: "", to: "", q: "" };
 
   async function viewTransactions() {
-    setMainButton("Add entry", () => go("add"));
+    setMainButton(T("add_entry"), () => go("add"));
     const me = state.me;
     const list = h("div");
     const sentinel = h("div", { class: "sentinel" });
@@ -326,7 +358,7 @@
         }
         cursor = data.next_cursor;
         done = !cursor;
-        if (done && total === 0) list.append(h("div", { class: "card empty" }, anyFilter() ? "Nothing matches these filters." : "No transactions yet."));
+        if (done && total === 0) list.append(h("div", { class: "card empty" }, T(anyFilter() ? "nothing_matches" : "no_transactions")));
       } catch (err) {
         done = true;
         list.append(h("div", { class: "card empty" }, err.message));
@@ -335,15 +367,15 @@
       }
     }
 
-    const typeSeg = h("div", { class: "seg", role: "group", "aria-label": "Type" },
-      [["", "All"], ["expense", "Expenses"], ["income", "Income"], ["transfer", "Transfers"]].map(([v, label]) => h("button", {
+    const typeSeg = h("div", { class: "seg", role: "group", "aria-label": T("type") },
+      [["", T("all")], ["expense", T("expenses")], ["income", T("income")], ["transfer", T("transfers")]].map(([v, label]) => h("button", {
         "aria-pressed": String(filters.type === v),
         onclick: () => { filters.type = v; if (v && filters.category && (v === "transfer" || !me.categories[v].some((c) => c.key === filters.category))) filters.category = ""; go("transactions"); },
       }, label)));
 
     let timer;
-    const search = h("input", { class: "input wide", type: "search", placeholder: "Search notes", value: filters.q,
-      "aria-label": "Search notes",
+    const search = h("input", { class: "input wide", type: "search", placeholder: T("search_notes"), value: filters.q,
+      "aria-label": T("search_notes"),
       oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { filters.q = e.target.value.trim(); go("transactions"); }, 400); } });
 
     const cats = filters.type === "transfer" ? [] : filters.type ? me.categories[filters.type] : [...me.categories.expense, ...me.categories.income.filter((c) => c.key !== "other")];
@@ -354,12 +386,12 @@
       onchange: (e) => { filters[name] = e.target.value; go("transactions"); } });
 
     const filterBox = h("div", { class: "filters" },
-      search, select("category", "All categories", cats),
-      select("account", "All accounts", me.accounts.map((a) => ({ key: a.account, label: a.label }))),
-      date("from", "From date"), date("to", "To date"),
-      anyFilter() ? h("button", { class: "btn secondary wide", onclick: () => { Object.keys(filters).forEach((k) => (filters[k] = "")); go("transactions"); } }, "Clear filters") : null);
+      search, select("category", T("all_categories"), cats),
+      select("account", T("all_accounts"), me.accounts.map((a) => ({ key: a.account, label: a.label }))),
+      date("from", T("from_date")), date("to", T("to_date")),
+      anyFilter() ? h("button", { class: "btn secondary wide", onclick: () => { Object.keys(filters).forEach((k) => (filters[k] = "")); go("transactions"); } }, T("clear_filters")) : null);
 
-    const root = h("div", {}, h("h1", {}, "History"), typeSeg, filterBox, list, sentinel);
+    const root = h("div", {}, h("h1", {}, T("history")), typeSeg, filterBox, list, sentinel);
     screen.replaceChildren(root);
     await loadMore();
     const io = new IntersectionObserver((items) => { if (items[0].isIntersecting) loadMore(); }, { rootMargin: "400px" });
@@ -375,7 +407,8 @@
     return h("button", { class: "row", onclick: () => go("edit", { entry: e, back }) },
       h("span", { class: "main" },
         h("div", { class: "title" }, e.category_label),
-        h("div", { class: "sub" }, [transfer ? `${e.account_label} → ${e.to_account_label}` : e.account_label, e.note].filter(Boolean).join(" · "))),
+        h("div", { class: "sub" }, transfer ? `${e.account_label} ${L.dir === "rtl" ? "←" : "→"} ${e.to_account_label}` : e.account_label,
+          e.note ? [" · ", h("bdi", {}, e.note)] : null)),
       h("span", { class: "amount " + (e.type === "income" ? "income" : "") }, transfer ? money(e.amount_minor) : money(signed, { sign: true })));
   }
 
@@ -398,8 +431,8 @@
     setBackButton(() => go(returnTo));
 
     const amount = h("input", { class: "input amount-input", inputmode: "decimal", autocomplete: "off",
-      placeholder: "0.00", "aria-label": "Amount", value: start.amount_minor ? (start.amount_minor / 100).toFixed(2) : "" });
-    const catBox = h("div", { class: "chips", role: "group", "aria-label": "Category" });
+      placeholder: inputAmount(0), "aria-label": T("amount"), value: start.amount_minor ? inputAmount(start.amount_minor) : "" });
+    const catBox = h("div", { class: "chips", role: "group", "aria-label": T("category") });
     const drawCats = () => {
       catField.hidden = form.type === "transfer";
       if (form.type === "transfer") return;
@@ -409,56 +442,56 @@
     }, c.label)));
     };
 
-    const typeSeg = h("div", { class: "seg", role: "group", "aria-label": "Type" });
-    const typeOptions = [["expense", "Expense"], ["income", "Income"], ["transfer", "Transfer"]].filter(([v]) =>
+    const typeSeg = h("div", { class: "seg", role: "group", "aria-label": T("type") });
+    const typeOptions = [["expense", T("expense")], ["income", T("income")], ["transfer", T("transfer")]].filter(([v]) =>
       !lockedType || (lockedType === "transfer" ? v === "transfer" : v !== "transfer"));
     const drawType = () => typeSeg.replaceChildren(...typeOptions.map(([v, label]) => h("button", {
       "aria-pressed": String(form.type === v),
       onclick: () => { if (form.type !== v) { form.type = v; form.category = null; drawType(); drawCats(); drawAccounts(); drawRepeat(); } },
     }, label)));
 
-    const accBox = h("div", { class: "chips", role: "group", "aria-label": "Account" });
-    const toBox = h("div", { class: "chips", role: "group", "aria-label": "To account" });
-    const accLabel = h("label", {}, "Account");
+    const accBox = h("div", { class: "chips", role: "group", "aria-label": T("account") });
+    const toBox = h("div", { class: "chips", role: "group", "aria-label": T("to_account") });
+    const accLabel = h("label", {}, T("account"));
     const chipsFor = (selected, pick, exclude) => me.accounts
       .filter((a) => (!a.archived || a.account === selected) && a.account !== exclude)
       .map((a) => h("button", { class: "chip", "aria-pressed": String(selected === a.account), onclick: () => pick(a.account) },
         a.label, a.is_default && form.type !== "transfer" ? " ⭐" : ""));
     const drawAccounts = () => {
       const transfer = form.type === "transfer";
-      accLabel.textContent = transfer ? "From" : "Account";
+      accLabel.textContent = T(transfer ? "from" : "account");
       toField.hidden = !transfer;
       if (transfer && form.to === form.account) form.to = null;
       accBox.replaceChildren(...chipsFor(form.account, (k) => { form.account = k; drawAccounts(); }));
       toBox.replaceChildren(...chipsFor(form.to, (k) => { form.to = k; drawAccounts(); }, form.account));
     };
 
-    const counter = h("div", { class: "counter" });
-    const note = h("textarea", { class: "input", rows: 2, maxlength: 200, placeholder: "Optional", "aria-label": "Note",
+    const counter = h("div", { class: "counter", dir: "ltr" });
+    const note = h("textarea", { class: "input", rows: 2, maxlength: 200, placeholder: T("optional"), "aria-label": T("note"), dir: "auto",
       oninput: () => (counter.textContent = `${note.value.length} / 200`) });
     note.value = form.note;
     counter.textContent = `${note.value.length} / 200`;
 
-    const dateInput = h("input", { class: "input", type: "date", value: form.date, max: todayIso(), "aria-label": "Date",
+    const dateInput = h("input", { class: "input", type: "date", value: form.date, max: todayIso(), "aria-label": T("date"),
       onchange: (e) => (form.date = e.target.value || todayIso()) });
 
-    const repeatBox = h("div", { class: "seg", role: "group", "aria-label": "Repeat" });
+    const repeatBox = h("div", { class: "seg", role: "group", "aria-label": T("repeat") });
     const drawRepeat = () => {
       repeatField.hidden = editing || form.type === "transfer";
-      repeatBox.replaceChildren(...[["", "Once"], ["weekly", "Weekly"], ["monthly", "Monthly"]].map(([v, label]) => h("button", {
+      repeatBox.replaceChildren(...[["", T("once")], ["weekly", T("weekly")], ["monthly", T("monthly")]].map(([v, label]) => h("button", {
         "aria-pressed": String(form.repeat === v), onclick: () => { form.repeat = v; drawRepeat(); },
       }, label)));
     };
-    const repeatField = h("div", { class: "field" }, h("label", {}, "Repeat"), repeatBox);
-    const catField = h("div", { class: "field" }, h("label", {}, "Category"), catBox);
-    const toField = h("div", { class: "field" }, h("label", {}, "To"), toBox);
+    const repeatField = h("div", { class: "field" }, h("label", {}, T("repeat")), repeatBox);
+    const catField = h("div", { class: "field" }, h("label", {}, T("category")), catBox);
+    const toField = h("div", { class: "field" }, h("label", {}, T("to")), toBox);
     drawType(); drawCats(); drawAccounts(); drawRepeat();
 
     async function save() {
       const transfer = form.type === "transfer";
-      if (!amount.value.trim()) { toast("Type an amount first."); amount.focus(); return; }
-      if (transfer && !form.to) { toast("Pick the account the money goes to."); return; }
-      if (!transfer && !form.category) { toast("Pick a category."); return; }
+      if (!amount.value.trim()) { toast(T("type_amount")); amount.focus(); return; }
+      if (transfer && !form.to) { toast(T("pick_to")); return; }
+      if (!transfer && !form.category) { toast(T("pick_category")); return; }
       const body = transfer
         ? { amount: amount.value.trim(), account: form.account, to_account: form.to, note: note.value, date: form.date }
         : { amount: amount.value.trim(), type: form.type, category: form.category, account: form.account,
@@ -473,7 +506,7 @@
             : await api("/api/transactions", { method: "POST", body });
         haptic(res.warning ? "warning" : "success");
         if (res.warning) toast(warningText(res.warning), "warn");
-        else toast(editing ? "Saved" : res.recurring ? `Added, repeats ${res.recurring.frequency === "weekly" ? "every week" : "every month"}` : "Added");
+        else toast(T(editing ? "saved" : res.recurring ? (res.recurring.frequency === "weekly" ? "added_weekly" : "added_monthly") : "added"));
         go(returnTo);
       } catch (err) {
         haptic("error");
@@ -482,32 +515,32 @@
         setMainBusy(false);
       }
     }
-    setMainButton(editing ? "Save changes" : "Save", save);
+    setMainButton(T(editing ? "save_changes" : "save"), save);
 
     async function remove() {
-      if (!(await confirmDialog("Delete this entry? This can't be undone."))) return;
+      if (!(await confirmDialog(T("delete_confirm")))) return;
       try {
         await api(`/api/transactions/${entry.id}`, { method: "DELETE" });
         haptic("success");
-        toast("Deleted");
+        toast(T("deleted"));
         go(returnTo);
       } catch (err) { toast(err.message); }
     }
 
     const view = h("div", {},
-      h("h1", {}, editing ? "Edit entry" : form.type === "income" ? "New income" : form.type === "transfer" ? "New transfer" : "New entry"),
+      h("h1", {}, T(editing ? "edit_entry" : form.type === "income" ? "new_income" : form.type === "transfer" ? "new_transfer" : "new_entry")),
       typeSeg,
-      h("div", { class: "field" }, h("label", {}, "Amount", state.currency ? ` (${state.currency})` : ""), amount),
+      h("div", { class: "field" }, h("label", {}, T("amount"), state.currency ? ` (${state.currency})` : ""), amount),
       catField,
       h("div", { class: "field" }, accLabel, accBox),
       toField,
-      h("div", { class: "field" }, h("label", {}, "Date"), dateInput),
+      h("div", { class: "field" }, h("label", {}, T("date")), dateInput),
       repeatField,
-      h("div", { class: "field" }, h("label", {}, "Note"), note, counter),
-      editing ? h("p", { class: "hint" }, `Logged ${new Date(entry.created_at).toLocaleString()}`) : null,
-      editing ? h("button", { class: "btn danger", onclick: remove }, "Delete entry") : null);
+      h("div", { class: "field" }, h("label", {}, T("note")), note, counter),
+      editing ? h("p", { class: "hint" }, T("logged_at", { when: new Date(entry.created_at).toLocaleString(dateLocale()) })) : null,
+      editing ? h("button", { class: "btn danger", onclick: remove }, T("delete_entry")) : null);
     if (!editing && !draft) setTimeout(() => amount.focus(), 50);
-    if (draft) toast("Pick a category to finish.");
+    if (draft) toast(T("pick_to_finish"));
     return view;
   }
 
@@ -516,20 +549,20 @@
     const data = await api(`/api/income?period=${state.period}`);
     const addIncome = () => go("add", { type: "income", back: "income" });   // the button on the page
 
-    const seg = h("div", { class: "seg", role: "group", "aria-label": "Period" },
+    const seg = h("div", { class: "seg", role: "group", "aria-label": T("period") },
       ["week", "month"].map((p) => h("button", {
         "aria-pressed": String(state.period === p),
         onclick: () => { state.period = p; go("income"); },
-      }, p === "week" ? "This week" : "This month")));
+      }, T(p === "week" ? "this_week" : "this_month"))));
 
-    const last = state.period === "week" ? "last week" : "last month";
+    const span = state.period === "week" ? "week" : "month";
     const pct = data.change_percent;
     const change = pct === null
-      ? (data.total_minor ? `Nothing logged ${last}` : "")
-      : pct === 0 ? `Same as ${last}` : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}% vs ${last}`;
+      ? (data.total_minor ? T(`nothing_last_${span}`) : "")
+      : pct === 0 ? T(`same_last_${span}`) : T(`vs_last_${span}`, { change: `${pct > 0 ? "+" : "−"}${Math.abs(pct)}` });
     const total = h("div", { class: "stats" },
       h("div", { class: "stat wide" },
-        h("div", {}, h("div", { class: "label" }, "Total income"),
+        h("div", {}, h("div", { class: "label" }, T("total_income")),
           change ? h("div", { class: "note change " + (pct > 0 ? "up" : pct < 0 ? "down" : "") }, change) : null),
         h("div", { class: "value amount income" }, money(data.total_minor))));
 
@@ -539,7 +572,7 @@
           h("div", { class: "bar-head" }, h("span", {}, s.label),
             h("span", { class: "amount" }, money(s.total_minor), h("span", { class: "hint" }, ` · ${s.percent}%`))),
           h("div", { class: "track" }, h("div", { class: "fill income", style: `width:${(s.total_minor / maxSource) * 100}%` })))))
-      : h("div", { class: "card empty" }, "No income in this period yet.");
+      : h("div", { class: "card empty" }, T("no_income"));
 
     // Income entries of the period, newest first, by day; more load as you scroll.
     const list = h("div");
@@ -564,7 +597,7 @@
         }
         cursor = page.next_cursor;
         done = !cursor;
-        if (done && count === 0) list.append(h("div", { class: "card empty" }, "No income entries in this period."));
+        if (done && count === 0) list.append(h("div", { class: "card empty" }, T("no_income_entries")));
       } catch (err) {
         done = true;
         list.append(h("div", { class: "card empty" }, err.message));
@@ -573,10 +606,10 @@
       }
     }
 
-    const root = h("div", {}, h("h1", {}, "Income"), seg, total,
-      h("button", { class: "btn wide add-income", onclick: addIncome }, "+ Add income"),
-      h("h2", {}, "By source"), sources,
-      h("h2", {}, "Entries"), list, sentinel);
+    const root = h("div", {}, h("h1", {}, T("income")), seg, total,
+      h("button", { class: "btn wide add-income", onclick: addIncome }, T("add_income")),
+      h("h2", {}, T("by_source")), sources,
+      h("h2", {}, T("entries")), list, sentinel);
     screen.replaceChildren(root);
     await loadMore();
     const io = new IntersectionObserver((items) => { if (items[0].isIntersecting) loadMore(); }, { rootMargin: "400px" });
@@ -595,34 +628,34 @@
         const head = h("button", { class: "row", onclick: () => { open = open === b.category ? null : b.category; draw(); } },
           h("span", { class: "main" },
             h("div", { class: "title" }, b.label),
-            h("div", { class: "sub" }, b.limit_minor ? `${money(b.spent_minor)} of ${money(b.limit_minor)} this month` : `No limit · ${money(b.spent_minor)} spent this month`)),
+            h("div", { class: "sub" }, b.limit_minor ? T("of_this_month", { spent: money(b.spent_minor), limit: money(b.limit_minor) }) : T("no_limit", { spent: money(b.spent_minor) }))),
           h("span", { class: "hint" }, open === b.category ? "▴" : "▾"));
         const parts = [head];
         if (b.limit_minor) parts.push(h("div", { style: "padding:0 16px 12px" }, budgetBar(b).lastChild));
         if (open === b.category) {
-          const input = h("input", { class: "input", inputmode: "decimal", placeholder: "Monthly limit",
-            value: b.limit_minor ? (b.limit_minor / 100).toFixed(2) : "", "aria-label": `Monthly limit for ${b.label}` });
+          const input = h("input", { class: "input", inputmode: "decimal", placeholder: T("monthly_limit"),
+            value: b.limit_minor ? inputAmount(b.limit_minor) : "", "aria-label": T("monthly_limit_for", { label: b.label }) });
           const save = async (limit) => {
             try {
               const res = await api("/api/budgets", { method: "PUT", body: { category: b.category, limit } });
               data.budgets = res.budgets;
               open = null;
               haptic("success");
-              toast(limit ? "Budget saved" : "Budget removed");
+              toast(T(limit ? "budget_saved" : "budget_removed"));
               draw();
             } catch (err) { toast(err.message); }
           };
           parts.push(h("div", { class: "inline-edit" }, input,
-            h("button", { class: "btn", onclick: () => save(input.value.trim() || null) }, "Save"),
-            b.limit_minor ? h("button", { class: "btn secondary", onclick: () => save(null) }, "Remove") : null));
+            h("button", { class: "btn", onclick: () => save(input.value.trim() || null) }, T("save")),
+            b.limit_minor ? h("button", { class: "btn secondary", onclick: () => save(null) }, T("remove")) : null));
           setTimeout(() => input.focus(), 30);
         }
         return h("div", {}, ...parts);
       }));
     }
     draw();
-    return h("div", {}, h("h1", {}, "Budgets"),
-      h("p", { class: "hint" }, "Monthly limits per category. You're warned at 80% and when you go over."), list);
+    return h("div", {}, h("h1", {}, T("budgets")),
+      h("p", { class: "hint" }, T("budgets_hint")), list);
   }
 
   // ---------------------------------------------------------------- Accounts
@@ -646,21 +679,21 @@
 
     function accountRow(a) {
       if (editing === a.account) {
-        const input = h("input", { class: "input", value: a.label, maxlength: 30, "aria-label": "Account name" });
+        const input = h("input", { class: "input", value: a.label, maxlength: 30, "aria-label": T("account_name") });
         setTimeout(() => input.focus(), 30);
         return h("div", { class: "row" }, h("div", { class: "inline-edit", style: "padding:0;flex:1" }, input,
-          h("button", { class: "btn", onclick: () => change(() => api(`/api/accounts/${a.account}`, { method: "PATCH", body: { name: input.value } }), "Renamed") }, "Save"),
+          h("button", { class: "btn", onclick: () => change(() => api(`/api/accounts/${a.account}`, { method: "PATCH", body: { name: input.value } }), T("renamed")) }, T("save")),
           h("button", { class: "btn secondary", onclick: () => { editing = null; draw(); } }, "✕")));
       }
       const actions = a.archived
-        ? [h("button", { class: "btn secondary", onclick: () => change(() => api(`/api/accounts/${a.account}`, { method: "PATCH", body: { archived: false } }), "Restored") }, "Restore")]
+        ? [h("button", { class: "btn secondary", onclick: () => change(() => api(`/api/accounts/${a.account}`, { method: "PATCH", body: { archived: false } }), T("restored")) }, T("restore"))]
         : [
-            a.is_default ? null : h("button", { class: "chip", title: "Make default", "aria-label": `Make ${a.label} the default`,
-              onclick: () => change(() => api("/api/accounts", { method: "PUT", body: { default_account: a.account } }), "Default set") }, "⭐"),
-            h("button", { class: "chip", "aria-label": `Rename ${a.label}`, onclick: () => { editing = a.account; draw(); } }, "✏️"),
-            h("button", { class: "chip", "aria-label": `Archive ${a.label}`, onclick: async () => {
-              if (await confirmDialog(`Archive ${a.label}? It disappears from pickers; its history and balance stay.`))
-                change(() => api(`/api/accounts/${a.account}`, { method: "PATCH", body: { archived: true } }), "Archived");
+            a.is_default ? null : h("button", { class: "chip", title: T("make_default"), "aria-label": T("make_default_of", { label: a.label }),
+              onclick: () => change(() => api("/api/accounts", { method: "PUT", body: { default_account: a.account } }), T("default_set")) }, "⭐"),
+            h("button", { class: "chip", "aria-label": T("rename_of", { label: a.label }), onclick: () => { editing = a.account; draw(); } }, "✏️"),
+            h("button", { class: "chip", "aria-label": T("archive_of", { label: a.label }), onclick: async () => {
+              if (await confirmDialog(T("archive_confirm", { label: a.label })))
+                change(() => api(`/api/accounts/${a.account}`, { method: "PATCH", body: { archived: true } }), T("archived_toast"));
             } }, "🗄️"),
           ];
       return h("div", { class: "row" },
@@ -673,17 +706,17 @@
     function draw() {
       const active = data.accounts.filter((a) => !a.archived);
       const archived = data.accounts.filter((a) => a.archived);
-      const newName = h("input", { class: "input", placeholder: "New account, e.g. Savings", maxlength: 30, "aria-label": "New account name" });
+      const newName = h("input", { class: "input", placeholder: T("new_account_placeholder"), maxlength: 30, "aria-label": T("new_account_name") });
       root.replaceChildren(...[
-        h("button", { class: "link back", onclick: () => go("settings") }, "‹ Settings"),
-        h("h1", {}, "Accounts"),
-        h("p", { class: "hint" }, "Balance = income minus expenses, plus transfers in, minus transfers out. ⭐ is where new entries go."),
+        h("button", { class: "link back", onclick: () => go("settings") }, `‹ ${T("settings")}`),
+        h("h1", {}, T("accounts")),
+        h("p", { class: "hint" }, T("accounts_hint")),
         h("div", { class: "list" }, active.map(accountRow)),
         active.length > 1 ? h("button", { class: "btn secondary wide", onclick: () => go("add", { type: "transfer", back: "accounts" }) },
-          "🔁 Transfer between accounts") : null,
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (newName.value.trim()) change(() => api("/api/accounts", { method: "POST", body: { name: newName.value } }), "Account added"); } },
-          newName, h("button", { class: "btn", type: "submit" }, "Add")),
-        archived.length ? h("h2", {}, "Archived") : null,
+          T("transfer_between")) : null,
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (newName.value.trim()) change(() => api("/api/accounts", { method: "POST", body: { name: newName.value } }), T("account_added")); } },
+          newName, h("button", { class: "btn", type: "submit" }, T("add"))),
+        archived.length ? h("h2", {}, T("archived")) : null,
         archived.length ? h("div", { class: "list" }, archived.map(accountRow)) : null,
       ].filter(Boolean));   // replaceChildren would print a null as the text "null"
     }
@@ -715,12 +748,13 @@
       recurringList.replaceChildren(...(recurring.length ? recurring.map((r) => h("div", { class: "row" },
         h("span", { class: "main" },
           h("div", { class: "title" }, `${r.category_label} · ${money(r.type === "income" ? r.amount_minor : -r.amount_minor, { sign: true })}`),
-          h("div", { class: "sub" }, [r.frequency === "weekly" ? "Every week" : "Every month", `next ${localDay(r.next_date)}`, r.note].filter(Boolean).join(" · "))),
-        h("button", { class: "btn secondary", "aria-label": "Stop repeating", onclick: async () => {
-          if (!(await confirmDialog("Stop repeating this? Entries already logged stay."))) return;
-          try { await api(`/api/recurring/${r.id}`, { method: "DELETE" }); toast("Stopped"); loadRecurring(); }
+          h("div", { class: "sub" }, `${T(r.frequency === "weekly" ? "every_week" : "every_month")} · ${T("next_on", { day: localDay(r.next_date) })}`,
+          r.note ? [" · ", h("bdi", {}, r.note)] : null)),
+        h("button", { class: "btn secondary", "aria-label": T("stop_repeating"), onclick: async () => {
+          if (!(await confirmDialog(T("stop_confirm")))) return;
+          try { await api(`/api/recurring/${r.id}`, { method: "DELETE" }); toast(T("stopped")); loadRecurring(); }
           catch (err) { toast(err.message); }
-        } }, "Stop"))) : [h("div", { class: "empty" }, "Nothing repeats yet. Pick Weekly or Monthly when you add an entry.")]));
+        } }, T("stop")))) : [h("div", { class: "empty" }, T("nothing_repeats"))]));
     };
     loadRecurring().catch((err) => recurringList.replaceChildren(h("div", { class: "empty" }, err.message)));
 
@@ -741,37 +775,48 @@
       const list = state.me.categories[catType];
       const rows = list.map((c) => {
         if (renaming === c.key) {
-          const input = h("input", { class: "input", value: c.label, maxlength: 30, "aria-label": "Category name" });
+          const input = h("input", { class: "input", value: c.label, maxlength: 30, "aria-label": T("category_name") });
           setTimeout(() => input.focus(), 30);
           return h("div", { class: "row" }, h("div", { class: "inline-edit", style: "padding:0;flex:1" }, input,
-            h("button", { class: "btn", onclick: () => saveCats(() => api(`/api/categories/${catType}/${c.key}`, { method: "PATCH", body: { name: input.value } }), "Renamed") }, "Save"),
+            h("button", { class: "btn", onclick: () => saveCats(() => api(`/api/categories/${catType}/${c.key}`, { method: "PATCH", body: { name: input.value } }), T("renamed")) }, T("save")),
             h("button", { class: "btn secondary", onclick: () => { renaming = null; drawCategories(); } }, "✕")));
         }
         return h("div", { class: "row" },
-          h("span", { class: "main title" + (c.hidden ? " hint" : "") }, c.label, c.hidden ? " (hidden)" : ""),
-          c.hidden ? null : h("button", { class: "chip", "aria-label": `Rename ${c.label}`, onclick: () => { renaming = c.key; drawCategories(); } }, "✏️"),
-          h("button", { class: "chip", "aria-label": c.hidden ? `Show ${c.label}` : `Hide ${c.label}`,
-            onclick: () => saveCats(() => api(`/api/categories/${catType}/${c.key}`, { method: "PATCH", body: { hidden: !c.hidden } }), c.hidden ? "Visible again" : "Hidden") },
+          h("span", { class: "main title" + (c.hidden ? " hint" : "") }, c.label, c.hidden ? ` ${T("hidden_mark")}` : ""),
+          c.hidden ? null : h("button", { class: "chip", "aria-label": T("rename_of", { label: c.label }), onclick: () => { renaming = c.key; drawCategories(); } }, "✏️"),
+          h("button", { class: "chip", "aria-label": T(c.hidden ? "show_of" : "hide_of", { label: c.label }),
+            onclick: () => saveCats(() => api(`/api/categories/${catType}/${c.key}`, { method: "PATCH", body: { hidden: !c.hidden } }), T(c.hidden ? "visible_again" : "hidden_toast")) },
             c.hidden ? "👁️" : "🙈"));
       });
-      const newName = h("input", { class: "input", placeholder: catType === "expense" ? "New category, e.g. 🏠 Rent" : "New category, e.g. 🏦 Interest", maxlength: 30, "aria-label": "New category name" });
+      const newName = h("input", { class: "input", placeholder: T(catType === "expense" ? "new_category_expense" : "new_category_income"), maxlength: 30, "aria-label": T("new_category_name") });
       categoryBox.replaceChildren(
-        h("div", { class: "seg", role: "group", "aria-label": "Category type", style: "margin-bottom:8px" },
-          [["expense", "Expenses"], ["income", "Income"]].map(([v, label]) => h("button", {
+        h("div", { class: "seg", role: "group", "aria-label": T("category_type"), style: "margin-bottom:8px" },
+          [["expense", T("expenses")], ["income", T("income")]].map(([v, label]) => h("button", {
             "aria-pressed": String(catType === v), onclick: () => { catType = v; renaming = null; drawCategories(); } }, label))),
         h("div", { class: "list" }, rows),
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (newName.value.trim()) saveCats(() => api("/api/categories", { method: "POST", body: { type: catType, name: newName.value } }), "Category added"); } },
-          newName, h("button", { class: "btn", type: "submit" }, "Add")));
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (newName.value.trim()) saveCats(() => api("/api/categories", { method: "POST", body: { type: catType, name: newName.value } }), T("category_added")); } },
+          newName, h("button", { class: "btn", type: "submit" }, T("add"))));
     }
     drawCategories();
     const common = state.me.currencies || [];
     const options = !s.currency ? ["", ...common] : common.includes(s.currency) ? common : [s.currency, ...common];
-    const currency = h("select", { class: "input", "aria-label": "Currency", onchange: (e) => e.target.value && update({ currency: e.target.value }) },
-      options.map((c) => h("option", { value: c, selected: c === (s.currency || "") }, c || "Pick…")));
-    const zone = h("select", { class: "input", "aria-label": "Timezone", onchange: (e) => update({ timezone: e.target.value }) },
+    const currency = h("select", { class: "input", "aria-label": T("currency"), onchange: (e) => e.target.value && update({ currency: e.target.value }) },
+      options.map((c) => h("option", { value: c, selected: c === (s.currency || "") }, c || T("pick"))));
+    const zone = h("select", { class: "input", "aria-label": T("timezone"), onchange: (e) => update({ timezone: e.target.value }) },
       allZones(s.timezone).map((z) => h("option", { value: z, selected: z === s.timezone }, z.replace(/_/g, " "))));
     const recap = h("input", { type: "checkbox", checked: s.recap_enabled, onchange: (e) => update({ recap_enabled: e.target.checked }) });
     const monthly = h("input", { type: "checkbox", checked: s.monthly_recap_enabled, onchange: (e) => update({ monthly_recap_enabled: e.target.checked }) });
+
+    const language = h("select", { class: "input", "aria-label": T("language"), onchange: async (e) => {
+      try {
+        await api("/api/settings", { method: "PUT", body: { language: e.target.value } });
+        state.me = await api("/api/me");   // labels, category and account names, direction
+        setLanguage(state.me);
+        haptic("success");
+        toast(T("saved"));
+      } catch (err) { toast(err.message); }
+      go("settings");
+    } }, L.languages.map((l) => h("option", { value: l.code, selected: l.code === L.lang }, l.name)));
 
     async function update(change) {
       try {
@@ -779,43 +824,44 @@
         state.me.settings = res.settings;
         state.currency = res.settings.currency || "";
         haptic("success");
-        toast("Saved");
+        toast(T("saved"));
       } catch (err) { toast(err.message); go("settings"); }
     }
 
     const accountsRow = h("button", { class: "row", onclick: () => go("accounts") },
-      h("span", { class: "main" }, h("div", { class: "title" }, "🏦 Accounts"),
-        h("div", { class: "sub" }, "Balances, default, add, rename, archive, transfers")),
+      h("span", { class: "main" }, h("div", { class: "title" }, `🏦 ${T("accounts")}`),
+        h("div", { class: "sub" }, T("accounts_sub"))),
       h("span", { class: "hint" }, "›"));
 
-    return h("div", {}, h("h1", {}, "Settings"),
+    return h("div", {}, h("h1", {}, T("settings")),
       h("div", { class: "list" }, accountsRow),
-      h("h2", {}, "Preferences"),
+      h("h2", {}, T("preferences")),
       h("div", { class: "list" },
-        h("label", { class: "row" }, h("span", { class: "main" }, "Currency"), h("span", { style: "width:120px" }, currency)),
-        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, "Timezone"),
-          h("div", { class: "sub" }, "When your week and month start, and when recaps arrive")),
+        h("label", { class: "row" }, h("span", { class: "main" }, `🌐 ${T("language")}`), h("span", { style: "width:140px" }, language)),
+        h("label", { class: "row" }, h("span", { class: "main" }, T("currency")), h("span", { style: "width:120px" }, currency)),
+        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, T("timezone")),
+          h("div", { class: "sub" }, T("timezone_sub"))),
           h("span", { style: "width:170px" }, zone)),
-        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, "Weekly recap"),
-          h("div", { class: "sub" }, "Every Monday at 08:00 your time, compared with the week before")),
+        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, T("weekly_recap")),
+          h("div", { class: "sub" }, T("weekly_recap_sub"))),
           h("span", { class: "switch" }, recap, h("span", {}))),
-        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, "Monthly recap"),
-          h("div", { class: "sub" }, "On the 1st at 08:00, for the month that just ended")),
+        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, T("monthly_recap")),
+          h("div", { class: "sub" }, T("monthly_recap_sub"))),
           h("span", { class: "switch" }, monthly, h("span", {})))),
-      h("h2", {}, "Categories"),
+      h("h2", {}, T("categories")),
       categoryBox,
-      h("h2", {}, "Recurring"),
+      h("h2", {}, T("recurring")),
       recurringList,
-      h("h2", {}, "Data"),
-      h("div", { class: "list" }, h("div", { class: "row" }, h("span", { class: "main" }, h("div", {}, "Export CSV"),
-        h("div", { class: "sub" }, "All your entries, sent to your Telegram chat")),
+      h("h2", {}, T("data")),
+      h("div", { class: "list" }, h("div", { class: "row" }, h("span", { class: "main" }, h("div", {}, T("export_csv")),
+        h("div", { class: "sub" }, T("export_sub"))),
         h("button", { class: "btn secondary", onclick: async (e) => {
           e.target.disabled = true;
-          try { await api("/api/export", { method: "POST" }); haptic("success"); toast("Sent to your Telegram chat"); }
+          try { await api("/api/export", { method: "POST" }); haptic("success"); toast(T("sent_to_chat")); }
           catch (err) { toast(err.message); }
           finally { e.target.disabled = false; }
-        } }, "📤 Export"))),
-      h("p", { class: "hint center", style: "margin-top:24px" }, `Signed in as ${state.me.user.first_name || "you"}`));
+        } }, T("export")))),
+      h("p", { class: "hint center", style: "margin-top:24px" }, T("signed_in", { name: state.me.user.first_name || T("you") })));
   }
 
   // ---------------------------------------------------------------- start
@@ -826,7 +872,12 @@
     screen.replaceChildren(h("div", { class: "spinner" }));
     state.recheckNote = opts.recheck || null;
     try {
+      // The texts first, in Telegram's language, so even the join screen and errors are translated.
+      if (!L.languages.length) {
+        try { setLanguage(await api(`/api/strings?lang=${encodeURIComponent(telegramLanguage())}`)); } catch (_) {}
+      }
       state.me = await api("/api/me");
+      setLanguage(state.me);
       state.recheckNote = null;
       if (opts.welcome) toast(opts.welcome);
       // First visit from the app: take the phone's own timezone (changeable in Settings).
@@ -837,7 +888,7 @@
       state.currency = state.me.settings.currency || "";
       if (!state.me.settings.currency) {
         go("settings");
-        toast("Pick your currency to get started");
+        toast(T("pick_currency_start"));
         return;
       }
       go("home");

@@ -3,7 +3,7 @@ for expenses and for income. Naming is typed (a step in the main flow handler)."
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes, ConversationHandler
 
-from app.bot.keyboards import BTN_CANCEL, cancel_keyboard, esc, main_menu_keyboard
+from app.bot.keyboards import btn, cancel_keyboard, esc, main_menu_keyboard
 from app.db import db_call
 from app.services import categories
 from app.services.validation import ValidationError
@@ -82,7 +82,7 @@ async def name_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         prompt = t(f"categories.new_prompt_{type_}")
     await query.edit_message_text(prompt)
-    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("common.tap_cancel", cancel=BTN_CANCEL),
+    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("common.tap_cancel", cancel=btn("menu.cancel")),
                                    reply_markup=cancel_keyboard())
     return CATEGORY_NAME
 
@@ -100,7 +100,7 @@ async def name_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
             c = await db_call(categories.add_category, update.effective_user.id, naming["type"], update.message.text)
             done = t("categories.added", name=esc(c["name"]))
     except ValidationError as e:
-        await update.message.reply_text(t("common.try_another_name", error=esc(e), cancel=BTN_CANCEL))
+        await update.message.reply_text(t("common.try_another_name", error=esc(e), cancel=btn("menu.cancel")))
         return CATEGORY_NAME
     context.user_data.pop("category_naming", None)
     await update.message.reply_text(done, reply_markup=main_menu_keyboard())

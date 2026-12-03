@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app import config
+from app import config, i18n
 from app.bot.handlers import budget_warning_text
 from app.bot.membership import touch_user
 from app.db import db_call
@@ -16,7 +16,7 @@ from app.services import (
 )
 from app.services.validation import ValidationError, parse_amount_minor
 from app.services import users as users_service
-from app.strings import t
+from app.strings import app_strings, t
 from app.web.auth import InitDataError, validate_init_data
 
 logger = logging.getLogger(__name__)
@@ -47,11 +47,15 @@ async def current_user(request: Request, authorization: str = Header(default="")
     # The same rule as the bot, checked once per request (an app screen = starting an action).
     from app.bot.membership import check_access, join_details
 
+    i18n.set_language(await db_call(prefs.language_for, user_id, tg_user.get("language_code")))
     allowed, pos = await check_access(bot, user_id)
     if not allowed:
-        raise HTTPException(403, detail={"error": "not_subscribed", **await join_details(bot, user_id, pos)})
+        raise HTTPException(403, detail={"error": "not_subscribed", "lang": i18n.current(),
+                                         **await join_details(bot, user_id, pos)})
     await touch_user(user_id)
-    # Every date in this request (weeks, months, "today") is in the user's own timezone.
+    # Every date in this request (weeks, months, "today") is in the user's own timezone,
+    # and every label and message in their language.
+    i18n.set_language(await db_call(prefs.language_for, user_id, tg_user.get("language_code")))
     periods.set_zone(await db_call(periods.user_zone_name, user_id), user_id)
     return CurrentUser(id=user_id, first_name=tg_user.get("first_name", ""), username=tg_user.get("username"))
 
@@ -89,6 +93,22 @@ def validation_response(e: ValidationError):
     return JSONResponse(status_code=422, content={"error": str(e), "field": e.field})
 
 
+# --- language -----------------------------------------------------------------
+def language_json(code: str) -> dict:
+    """Everything the app needs to show itself in one language."""
+    loc = i18n.locale(code)
+    return {"lang": code, "dir": i18n.direction(code), "decimal": loc.DECIMAL, "group": loc.GROUP,
+            "strings": app_strings(code),
+            "languages": [{"code": c, "name": n} for c, n in i18n.NAMES.items()]}
+
+
+@router.get("/strings")
+async def strings(lang: str = ""):
+    """The app's texts before it knows who is asking (the first screen and its errors).
+    No user data, so no sign-in."""
+    return language_json(i18n.detect(lang))
+
+
 # --- me / summary -------------------------------------------------------------
 @router.get("/me")
 async def me(user: CurrentUser = Depends(current_user)):
@@ -97,6 +117,7 @@ async def me(user: CurrentUser = Depends(current_user)):
     return {
         "user": {"id": user.id, "first_name": user.first_name, "username": user.username},
         "settings": settings,
+        **language_json(i18n.current()),
         "currencies": catalog_json["currencies"],
         "types": catalog_json["types"],
         "categories": await db_call(categories.as_json, user.id),
@@ -404,11 +425,19 @@ class SettingsChange(BaseModel):
     recap_enabled: Optional[bool] = None
     monthly_recap_enabled: Optional[bool] = None
     timezone: Optional[str] = None  # IANA name, e.g. Europe/Berlin (the app sends the phone's own)
+    language: Optional[str] = None  # one of app.i18n.CODES
 
 
 @router.put("/settings")
-async def put_settings(body: SettingsChange, user: CurrentUser = Depends(current_user)):
+async def put_settings(body: SettingsChange, request: Request, user: CurrentUser = Depends(current_user)):
+    detected = i18n.current()
     try:
+        if body.language is not None:
+            await db_call(prefs.set_language, user.id, body.language)
+            i18n.set_language(body.language)
+            from app.bot.settings_ui import apply_menu_button
+
+            await apply_menu_button(request.app.state.application.bot, user.id)
         settings = await db_call(prefs.set_prefs, user.id, body.currency, body.recap_enabled,
                                  body.monthly_recap_enabled, body.timezone)
     except ValidationError as e:
@@ -416,4 +445,7 @@ async def put_settings(body: SettingsChange, user: CurrentUser = Depends(current
     periods.set_zone(settings["timezone"], user.id)
     if settings["onboarded"]:
         await db_call(accounts.ensure_accounts, user.id)
+        # set up entirely in the app: keep the language they saw while doing it
+        if not await db_call(prefs.chosen_language, user.id):
+            await db_call(prefs.set_language, user.id, detected)
     return {"settings": settings}
