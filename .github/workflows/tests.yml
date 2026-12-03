@@ -5,6 +5,7 @@ on:
 jobs:
   suite:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -12,4 +13,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt playwright
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest -q -p no:cacheprovider
+      - run: python -m pytest -v -p no:cacheprovider --timeout=90 --timeout-method=thread
