@@ -33,7 +33,7 @@ def test_first_start_asks_currency_then_timezone(db):
     async def scenario():
         async with Harness(setup=None) as h:
             out = await h.text("/start")
-            assert "Which language" in out.texts[0]
+            assert "Choose your language" in out.texts[0]
             out = await h.tap("ob:lang:en")
             assert "Which currency" in out.texts[-1]
             assert {"ob:cur:USD", "ob:cur:EUR", "ob:cur:INR", "ob:cur:other"} <= {b["callback_data"] for b in out.buttons()}
@@ -64,9 +64,9 @@ def test_nothing_works_until_setup_is_done(db):
     async def scenario():
         async with Harness(setup=None) as h:
             out = await h.text(BTN_HISTORY)
-            assert "Which language" in out.texts[0]
+            assert "Choose your language" in out.texts[0]
             out = await h.text("500 food lunch")
-            assert "Which language" in out.texts[0]               # typed text re-asks the language
+            assert "Choose your language" in out.texts[0]               # typed text re-asks the language
             await h.tap("ob:lang:en")
             out = await h.text("500 food lunch")
             assert "3-letter" in out.texts[0]                      # taken as a (bad) currency answer
@@ -79,6 +79,7 @@ def test_other_currency_and_a_typed_city(db):
     async def scenario():
         async with Harness(setup=None) as h:
             await h.text("/start")
+            await h.tap("ob:lang:en")
             out = await h.tap("ob:cur:other")
             assert "3-letter" in out.texts[0]
             out = await h.text("mwk")
@@ -96,6 +97,7 @@ def test_a_typed_offset_is_a_fixed_zone(db):
     async def scenario():
         async with Harness(setup=None) as h:
             await h.text("/start")
+            await h.tap("ob:lang:en")
             await h.tap("ob:cur:USD")
             out = await h.text("UTC+3")
             assert "no daylight saving" in out.texts[0]
@@ -108,6 +110,7 @@ def test_shared_location_picks_the_zone(db):
     async def scenario():
         async with Harness(setup=None) as h:
             await h.text("/start")
+            await h.tap("ob:lang:en")
             await h.tap("ob:cur:INR")
             out = await h.location(28.61, 77.21)                     # New Delhi
             assert "Asia/Kolkata" in out.texts[0] and "UTC+5:30" in out.texts[0]
@@ -120,6 +123,7 @@ def test_a_restart_mid_setup_asks_the_missing_question(db):
     async def scenario():
         async with Harness(setup=None) as h:
             await h.text("/start")
+            await h.tap("ob:lang:en")
             await h.tap("ob:cur:GBP")
             h.app.user_data[UID].clear()                              # the bot restarted: questions forgotten
             out = await h.text(BTN_HISTORY)

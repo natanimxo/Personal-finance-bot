@@ -56,7 +56,6 @@ STRINGS = {
     "common.on": "በርቷል",
     "common.off": "ጠፍቷል",
     "onboard.currency": "<b>2/3 · 💱 የትኛውን ገንዘብ ነው የምትጠቀመው?</b>\nከታች ምረጥ፣ ወይም ✏️ ሌላ ንካና ማንኛውንም ባለ3 ፊደል ኮድ ጻፍ።",
-    "onboard.language": "👋 <b>እንኳን ደህና መጣህ!</b> ሁሉም ነገር እንዲስተካከል ሦስት አጫጭር ጥያቄዎች።\n\n<b>1/3 · 🌐 የትኛውን ቋንቋ ትመርጣለህ?</b>",
     "lang.choose": "🌐 <b>ቋንቋህን ምረጥ</b>",
     "lang.set": "✅ ቋንቋ፦ <b>{name}</b>",
     "onboard.other_currency": "✏️ ሌላ",

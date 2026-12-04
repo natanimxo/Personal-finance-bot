@@ -31,7 +31,7 @@ DYNAMIC = {
     "recurring.every_": ["weekly", "monthly"],
     "flow.ask_": ["expense", "income"],
     "flow.example_": ["expense", "income"],
-    "cmd.": ["start", "help", "settings", "language", "export", "cancel", "announce_languages", "recap_now", "backup_now", "gate_status", "gate_list",
+    "cmd.": ["start", "help", "settings", "language", "export", "cancel", "announce_languages", "reset_me", "recap_now", "backup_now", "gate_status", "gate_list",
              "gate_schedule", "gate_stats", "gate_add", "gate_remove", "gate_on", "gate_off", "gate_links", "gate_test"],
 }
 

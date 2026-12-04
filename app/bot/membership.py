@@ -428,12 +428,11 @@ async def recheck_sub_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     if await is_subscribed(context, user_id, live=True):
         await touch_user(user_id)
         await query.answer(t("gate.youre_in"))
-        p = await db_call(prefs.get_prefs, user_id)
-        if not p["onboarded"]:  # a new user: currency and timezone first
-            from app.bot.onboarding import begin
+        if await db_call(prefs.welcome_pending, user_id):   # a new user, at the end of setup
+            from app.bot.onboarding import welcome
 
             await query.edit_message_reply_markup(reply_markup=None)
-            await begin(context, update.effective_chat.id, p, user_id)
+            await welcome(context, update.effective_chat.id, user_id)
             return
         await query.edit_message_text(t("gate.confirmed"))
         await context.bot.send_message(

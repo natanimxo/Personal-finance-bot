@@ -56,7 +56,6 @@ STRINGS = {
     "common.on": "imewashwa",
     "common.off": "imezimwa",
     "onboard.currency": "<b>2/3 · 💱 Unatumia sarafu gani?</b>\nChagua hapa chini, au gusa ✏️ Nyingine uandike msimbo wowote wa herufi 3.",
-    "onboard.language": "👋 <b>Karibu!</b> Maswali matatu ya haraka ili kila kitu kikae sawa.\n\n<b>1/3 · 🌐 Unapenda lugha gani?</b>",
     "lang.choose": "🌐 <b>Chagua lugha yako</b>",
     "lang.set": "✅ Lugha: <b>{name}</b>",
     "onboard.other_currency": "✏️ Nyingine",

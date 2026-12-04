@@ -170,3 +170,6 @@ body.has-fallback main { padding-bottom: 80px; }
 .date-field .date-placeholder { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--hint);
   pointer-events: none; }
 .date-field.filled .date-placeholder { display: none; }
+
+/* first-time setup */
+.setup-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }

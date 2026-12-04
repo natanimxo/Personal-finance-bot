@@ -56,7 +56,6 @@ STRINGS = {
     "common.on": "ligado",
     "common.off": "desligado",
     "onboard.currency": "<b>2/3 · 💱 Qual moeda você usa?</b>\nEscolha abaixo, ou toque em ✏️ Outra para digitar qualquer código de 3 letras.",
-    "onboard.language": "👋 <b>Boas-vindas!</b> Três perguntas rápidas para tudo ficar certinho.\n\n<b>1/3 · 🌐 Qual idioma você prefere?</b>",
     "lang.choose": "🌐 <b>Escolha seu idioma</b>",
     "lang.set": "✅ Idioma: <b>{name}</b>",
     "onboard.other_currency": "✏️ Outra",

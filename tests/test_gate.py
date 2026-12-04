@@ -14,7 +14,7 @@ from app import config
 from app.bot import membership
 from app.bot.keyboards import BTN_ADD, BTN_HISTORY
 from app.db import get_conn, init_db
-from app.services import gate, users
+from app.services import gate, prefs, users
 from tests.fake_telegram import CHAT, UID, USER, Harness, run
 
 EARN, NOTEBOOK, WTAL, ALPHA, HUSTLE, WALL = (-1002704031424, -1002905948541, -1004376927203, -1001992993907,
@@ -443,6 +443,7 @@ def test_mini_app_gets_a_403_with_the_channel_link_and_days_left(three, monkeypa
     monkeypatch.setattr(config, "WEBHOOK_SECRET", "x" * 32)
     monkeypatch.setattr(config, "PUBLIC_URL", "https://example.test")
     harness = Harness()
+    prefs.set_prefs(8, "KES", timezone="UTC")   # set up already: new users answer three questions first
     schedule(35)                                                # channel TWO, 25 days left
 
     with TestClient(create_app(application=harness.app)) as client:
@@ -703,6 +704,7 @@ def test_the_mini_app_also_fails_open(three, monkeypatch):
     monkeypatch.setattr(config, "WEBHOOK_SECRET", "x" * 32)
     monkeypatch.setattr(config, "PUBLIC_URL", "https://example.test")
     harness = Harness()
+    prefs.set_prefs(8, "KES", timezone="UTC")   # set up already: new users answer three questions first
     head = {"Authorization": "tma " + make_init_data({"id": 8}, config.BOT_TOKEN)}
     with TestClient(create_app(application=harness.app)) as client:
         harness.request.member_status = "left"

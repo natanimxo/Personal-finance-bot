@@ -57,10 +57,7 @@ EN.update({
         "<b>2/3 · 💱 Which currency do you use?</b>\n"
         "Pick one below, or tap ✏️ Other to type any 3-letter code."
     ),
-    "onboard.language": (
-        "👋 <b>Welcome!</b> Three quick questions so everything looks right.\n\n"
-        "<b>1/3 · 🌐 Which language do you like?</b>"
-    ),
+    "onboard.language": "🌐 Choose your language",
     "lang.choose": "🌐 <b>Choose your language</b>",
     "lang.set": "✅ Language: <b>{name}</b>",
     "onboard.other_currency": "✏️ Other",
@@ -383,6 +380,9 @@ EN.update({
     "cmd.gate_stats": "Channel gate: numbers for the last n days (admin)",
     "cmd.gate_test": "Channel gate: send me what a blocked user sees (admin)",
     "cmd.announce_languages": "Tell existing users about the new languages (admin)",
+    "cmd.reset_me": "Redo my own first-time setup (admin)",
+    "admin.reset_done": "🔄 Your setup is cleared (language, currency, timezone). Your data is untouched. "
+                        "Send /start to go through it like a new user.",
     "announce.languages": "🌐 <b>Wallet Buddy now speaks your language!</b>\nChoose English, አማርኛ, Kiswahili, "
                           "العربية, Español, Português, Français or Русский.",
     "announce.button": "🌐 Choose language",
@@ -775,7 +775,7 @@ USER_GATE_KEYS = ("gate.text", "gate.text_left", "gate.app_title", "gate.app_bod
 
 def is_admin_key(key: str) -> bool:
     """Texts that stay English: the admin's, and the announcement, which is sent in English."""
-    if key.startswith(("admin.", "announce.", "cmd.gate_")) or key in ("cmd.recap_now", "cmd.backup_now",
+    if key.startswith(("admin.", "announce.", "cmd.gate_")) or key in ("onboard.language", "cmd.reset_me","cmd.recap_now", "cmd.backup_now",
                                                                        "cmd.announce_languages"):
         return True
     return key.startswith("gate.") and key not in USER_GATE_KEYS

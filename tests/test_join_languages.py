@@ -7,9 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, i18n, strings
+from app.services import prefs
 from app.web.auth import make_init_data
 from app.web.server import create_app
-from tests.fake_telegram import USER, Harness, run
+from tests.fake_telegram import UID, USER, Harness, run
 from tests.test_gate import LINKS, ONE, db, three  # noqa: F401  (the `three` fixture and what it needs)
 from tests.test_join_browser import ORIGIN, STATIC, STUB, launch
 
@@ -21,8 +22,11 @@ def test_the_bot_join_screen(three, monkeypatch, code):
     monkeypatch.setitem(USER, "language_code", code)
     table = strings.table(code)
 
+    prefs.set_prefs(UID, "KES", timezone="UTC")
+    prefs.set_language(UID, code)
+
     async def scenario():
-        async with Harness(setup=None) as h:
+        async with Harness() as h:
             h.request.member_status = "left"
             return await h.text("/start")
 
@@ -38,6 +42,8 @@ def app_responses(monkeypatch, code):
     monkeypatch.setattr(config, "WEBHOOK_SECRET", "x" * 32)
     monkeypatch.setattr(config, "PUBLIC_URL", "https://example.test")
     harness = Harness()
+    prefs.set_prefs(NEWCOMER, "KES", timezone="UTC")
+    prefs.set_language(NEWCOMER, code)
     init = make_init_data({"id": NEWCOMER, "language_code": code}, config.BOT_TOKEN)
     with TestClient(create_app(application=harness.app)) as client:
         harness.request.member_status = "left"
