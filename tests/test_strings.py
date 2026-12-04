@@ -14,6 +14,7 @@ SOURCES = {p: p.read_text(encoding="utf-8") for p in APP.rglob("*.py") if p.name
 
 # Keys built at run time, e.g. t(f"history.empty_{type_}"), and what they expand to.
 DYNAMIC = {
+    "admin.bc_audience_": ["all", "active", "test"],
     "history.empty_": ["expense", "income", "transfer"],
     "history.": ["all", "expense", "income", "transfer"],
     "categories.": ["expense", "income"],
@@ -31,7 +32,7 @@ DYNAMIC = {
     "recurring.every_": ["weekly", "monthly"],
     "flow.ask_": ["expense", "income"],
     "flow.example_": ["expense", "income"],
-    "cmd.": ["start", "help", "settings", "language", "export", "cancel", "announce_languages", "reset_me", "recap_now", "backup_now", "gate_status", "gate_list",
+    "cmd.": ["start", "help", "settings", "language", "export", "cancel", "announce_languages", "reset_me", "broadcast", "broadcast_test", "broadcasts", "broadcast_cancel", "recap_now", "backup_now", "gate_status", "gate_list",
              "gate_schedule", "gate_stats", "gate_add", "gate_remove", "gate_on", "gate_off", "gate_links", "gate_test"],
 }
 

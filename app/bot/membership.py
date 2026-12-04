@@ -10,6 +10,7 @@ admin) rather than locking everyone out.
 """
 import logging
 import time
+from datetime import datetime, timezone
 from functools import wraps
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -335,19 +336,21 @@ async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # Active users: a user who blocked the bot is marked inactive (by the recap);
 # the next update from them marks them active again.
 # ---------------------------------------------------------------------------
-_known_active = set()
+_known_active = {}     # user_id -> the day they were last recorded
 
 
 async def touch_user(user_id: int):
-    """Register the user / mark them active, at most one database write per process run."""
-    if user_id in _known_active:
+    """Register the user / mark them active and note the day, at most one write a day per process."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    if _known_active.get(user_id) == today:
         return
     await db_call(users.register_user, user_id)
-    _known_active.add(user_id)
+    await db_call(users.seen, user_id, today)
+    _known_active[user_id] = today
 
 
 def forget_active(user_id: int):
-    _known_active.discard(user_id)
+    _known_active.pop(user_id, None)
 
 
 async def track_activity(update: Update, context: ContextTypes.DEFAULT_TYPE):

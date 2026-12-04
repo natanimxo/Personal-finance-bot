@@ -13,7 +13,8 @@ from app.strings import t
 logger = logging.getLogger(__name__)
 
 USER_COMMANDS = ["start", "help", "settings", "language", "export", "cancel"]
-ADMIN_COMMANDS = ["recap_now", "backup_now", "announce_languages", "reset_me", "gate_status", "gate_list", "gate_schedule", "gate_stats", "gate_add",
+ADMIN_COMMANDS = ["recap_now", "backup_now", "announce_languages", "reset_me", "broadcast", "broadcast_test", "broadcasts",
+                  "broadcast_cancel", "gate_status", "gate_list", "gate_schedule", "gate_stats", "gate_add",
                   "gate_remove", "gate_on", "gate_off", "gate_links", "gate_test"]
 
 

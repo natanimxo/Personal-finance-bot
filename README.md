@@ -96,6 +96,13 @@ Admin only (the `ADMIN_CHAT_ID` account; anyone else gets no reply):
 
 - `/recap_now`: a preview of your own weekly recap (`/recap_now month` for the monthly one)
 - `/backup_now`: make a backup and send it to the admin chat
+- `/broadcast`: reply to a message (text, photo or video) to send a copy of it to users. It shows a preview,
+  asks who (all, by language, active in the last 30 days) and for an optional link button
+  (`Button text | https://link`), then needs Confirm and "Send now" or a time. Users with
+  📢 News & offers off never get it. Keep the original message until it has gone out; albums aren't supported.
+- `/broadcast_test`: the same message (and button: `/broadcast_test Text | https://link`) to you only
+- `/broadcasts`: past broadcasts with their numbers, including button taps
+- `/broadcast_cancel`: stop one that is being sent or scheduled
 - `/reset_me`: clear my own language, currency and timezone (not my data) to try the new-user setup
 - `/announce_languages`: preview the one-time "more languages" message and send it to every active user
   (never twice to the same person)

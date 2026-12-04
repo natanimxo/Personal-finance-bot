@@ -19,6 +19,10 @@ SETTINGS_CURRENCY = 60
 CURRENCIES = catalog.COMMON_CURRENCIES
 
 
+def _capital(word: str) -> str:
+    return word[:1].upper() + word[1:]
+
+
 async def settings_screen(user_id: int):
     p = await db_call(prefs.get_prefs, user_id)
     zone = p["timezone"]
@@ -38,6 +42,8 @@ async def settings_screen(user_id: int):
         [InlineKeyboardButton(t("settings.weekly_button", state=on_off(not p["recap_enabled"])), callback_data="set:recap"),
          InlineKeyboardButton(t("settings.monthly_button", state=on_off(not p["monthly_recap_enabled"])),
                               callback_data="set:mrecap")],
+        [InlineKeyboardButton(t("settings.news_button", state=_capital(on_off(await db_call(prefs.news_enabled, user_id)))),
+                              callback_data="set:news")],
         [InlineKeyboardButton(t("settings.categories_button"), callback_data="cat:list:expense"),
          InlineKeyboardButton(t("settings.recurring_button"), callback_data="set:recurring")],
         [InlineKeyboardButton(t("settings.export_button"), callback_data="set:export")],
@@ -139,6 +145,14 @@ async def toggle_recap(update: Update, context: ContextTypes.DEFAULT_TYPE):
     current = (await db_call(prefs.get_prefs, update.effective_user.id))[field]
     await db_call(prefs.set_prefs, update.effective_user.id, **{field: not current})
     await query.answer(t(f"settings.{'monthly' if monthly else 'weekly'}_{'off' if current else 'on'}"))
+    await _refresh(query, update.effective_user.id)
+
+
+async def toggle_news(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    on = not await db_call(prefs.news_enabled, update.effective_user.id)
+    await db_call(prefs.set_news, update.effective_user.id, on)
+    await query.answer(t("settings.news_on" if on else "settings.news_off"))
     await _refresh(query, update.effective_user.id)
 
 

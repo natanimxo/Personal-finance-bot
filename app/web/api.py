@@ -145,6 +145,7 @@ async def welcomed(user: CurrentUser = Depends(current_user)):
 @router.get("/me")
 async def me(user: CurrentUser = Depends(current_user)):
     settings = await db_call(prefs.get_prefs, user.id)
+    settings["news_enabled"] = await db_call(prefs.news_enabled, user.id)
     catalog_json = catalog.as_json()
     return {
         "user": {"id": user.id, "first_name": user.first_name, "username": user.username},
@@ -459,6 +460,7 @@ class SettingsChange(BaseModel):
     monthly_recap_enabled: Optional[bool] = None
     timezone: Optional[str] = None  # IANA name, e.g. Europe/Berlin (the app sends the phone's own)
     language: Optional[str] = None  # one of app.i18n.CODES
+    news_enabled: Optional[bool] = None
 
 
 @router.put("/settings")
@@ -475,6 +477,9 @@ async def put_settings(body: SettingsChange, request: Request, user: CurrentUser
                                  body.monthly_recap_enabled, body.timezone)
     except ValidationError as e:
         return validation_response(e)
+    if body.news_enabled is not None:
+        await db_call(prefs.set_news, user.id, body.news_enabled)
+    settings["news_enabled"] = await db_call(prefs.news_enabled, user.id)
     periods.set_zone(settings["timezone"], user.id)
     if settings["onboarded"]:
         await db_call(accounts.ensure_accounts, user.id)

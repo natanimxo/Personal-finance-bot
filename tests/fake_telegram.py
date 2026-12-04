@@ -151,6 +151,12 @@ class FakeRequest(BaseRequest):
             if "text" in params and params.get("parse_mode") == "HTML":
                 assert_valid_html(params["text"])
             result = {"message_id": len(self.sent), "date": 0, "chat": CHAT, "text": params.get("text", "")}
+        elif endpoint == "copyMessage" and int(params["chat_id"]) in self.forbidden_chats:
+            return 403, json.dumps({"ok": False, "error_code": 403, "description": "Forbidden: bot was blocked by the user"}).encode()
+        elif endpoint == "copyMessage":
+            self.sent.append((endpoint, params))
+            self.delivered.append(int(params["chat_id"]))
+            result = {"message_id": len(self.sent)}
         elif endpoint == "getMyDescription":
             result = {"description": self.descriptions.get(params.get("language_code", ""), "")}
         elif endpoint == "getMyShortDescription":

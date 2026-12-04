@@ -32,7 +32,7 @@ from app.strings import t
 
 logger = logging.getLogger(__name__)
 
-ADMIN_COMMANDS = ("/recap_now", "/backup_now", "/gate_", "/announce_languages", "/reset_me")
+ADMIN_COMMANDS = ("/recap_now", "/backup_now", "/gate_", "/announce_languages", "/reset_me", "/broadcast")
 
 
 def _grid(buttons, per_row: int):
@@ -240,6 +240,9 @@ async def gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user, chat = update.effective_user, update.effective_chat
     if not user or user.is_bot or not chat or chat.type != "private":
         return
+    from app.bot.broadcast_ui import take_input
+    if await take_input(update, context):   # the admin answering a /broadcast question
+        raise ApplicationHandlerStop
     query, message = update.callback_query, update.message
     data = query.data if query else ""
     state = context.user_data.get("setup")
