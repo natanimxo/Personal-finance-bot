@@ -406,6 +406,8 @@ STRINGS = {
     "app.of": "{spent} kati ya {limit}",
     "app.over_budget": "Umevuka bajeti ya {label}: {used}",
     "app.near_budget": "Umetumia {percent}% ya bajeti ya {label} ({used})",
+    "app.banner_over": "⚠️ Umevuka bajeti yako ya {name} ({percent}% imetumika)",
+    "app.banner_near": "⚠️ Umetumia {percent}% ya bajeti yako ya {name}",
     "app.history": "Historia",
     "app.type": "Aina",
     "app.all": "Zote",

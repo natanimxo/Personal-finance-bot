@@ -406,6 +406,8 @@ STRINGS = {
     "app.of": "{spent} ከ{limit}",
     "app.over_budget": "የ{label} በጀት አልፏል፦ {used}",
     "app.near_budget": "የ{label} በጀትህ {percent}% ጥቅም ላይ ውሏል ({used})",
+    "app.banner_over": "⚠️ የ{name} በጀትህን አልፈሃል ({percent}% ጥቅም ላይ ውሏል)",
+    "app.banner_near": "⚠️ ከ{name} በጀትህ {percent}% ተጠቅመሃል",
     "app.history": "ታሪክ",
     "app.type": "ዓይነት",
     "app.all": "ሁሉም",
