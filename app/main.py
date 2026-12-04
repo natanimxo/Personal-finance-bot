@@ -16,6 +16,8 @@ from app.services.recap import recap_tick
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per Telegram call is noise at 1,000 users
+# the broadcast job runs every few seconds: don't log each run (a job that fails still logs an error)
+logging.getLogger("apscheduler.executors.default").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 BACKUP_TIME = time(hour=3, minute=0, tzinfo=timezone.utc)
