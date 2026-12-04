@@ -90,7 +90,8 @@ def to_announce(admin_id: int = None):
     """Active users (not the admin) who haven't had the language announcement."""
     with get_conn() as conn:
         rows = conn.execute("SELECT user_id FROM users WHERE active = 1 AND language_announced_at IS NULL "
-                            "AND user_id IS NOT ? ORDER BY user_id", (admin_id,)).fetchall()
+                            "AND user_id IS NOT ? AND user_id NOT IN (SELECT user_id FROM user_prefs WHERE news = 0) "
+                            "ORDER BY user_id", (admin_id,)).fetchall()
     return [r["user_id"] for r in rows]
 
 
@@ -106,3 +107,8 @@ def release_announcement(user_id: int):
     """Telegram refused the message: allow another try."""
     with get_conn() as conn:
         conn.execute("UPDATE users SET language_announced_at = NULL WHERE user_id = ?", (user_id,))
+
+
+def seen(user_id: int, day: str):
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET last_seen_at = ? WHERE user_id = ?", (day, user_id))

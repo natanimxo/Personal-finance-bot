@@ -50,6 +50,9 @@ def build_application(request=None, flow_timeout: int = FLOW_TIMEOUT) -> Applica
     app.job_queue.run_daily(daily_backup_job, time=BACKUP_TIME, name="daily_backup")
     from app.bot.gate_health import health_job
     app.job_queue.run_repeating(health_job, interval=HOUR, first=next_hour() + timedelta(minutes=2), name="gate_health")
+    from app.bot.broadcast import EVERY_SECONDS, broadcast_job
+    # sends what is due and resumes what a restart interrupted
+    app.job_queue.run_repeating(broadcast_job, interval=EVERY_SECONDS, first=EVERY_SECONDS, name="broadcasts")
     return app
 
 

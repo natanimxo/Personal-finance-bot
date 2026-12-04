@@ -11,11 +11,13 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from telegram import MenuButtonWebApp, Update, WebAppInfo
 
 from app import config
+from app.db import db_call
+from app.services import broadcasts
 from app.strings import t
 
 logger = logging.getLogger(__name__)
@@ -137,6 +139,14 @@ def create_app(application=None) -> FastAPI:
         update = Update.de_json(await request.json(), application.bot)
         await application.update_queue.put(update)
         return {"ok": True}
+
+    @web.get("/b/{broadcast_id}/{token}")
+    async def broadcast_link(broadcast_id: int, token: str):
+        """A broadcast's link button: count the tap, then go to the admin's link."""
+        url = await db_call(broadcasts.click, broadcast_id, token)
+        if not url:
+            return JSONResponse(status_code=404, content={"error": "not found"})
+        return RedirectResponse(url, status_code=302)
 
     web.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="mini-app")
     return web

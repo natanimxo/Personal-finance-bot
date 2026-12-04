@@ -823,6 +823,7 @@
       allZones(s.timezone).map((z) => h("option", { value: z, selected: z === s.timezone }, z.replace(/_/g, " "))));
     const recap = h("input", { type: "checkbox", checked: s.recap_enabled, onchange: (e) => update({ recap_enabled: e.target.checked }) });
     const monthly = h("input", { type: "checkbox", checked: s.monthly_recap_enabled, onchange: (e) => update({ monthly_recap_enabled: e.target.checked }) });
+    const news = h("input", { type: "checkbox", checked: s.news_enabled, onchange: (e) => update({ news_enabled: e.target.checked }) });
 
     const language = h("select", { class: "input", "aria-label": T("language"), onchange: async (e) => {
       try {
@@ -864,7 +865,10 @@
           h("span", { class: "switch" }, recap, h("span", {}))),
         h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, T("monthly_recap")),
           h("div", { class: "sub" }, T("monthly_recap_sub"))),
-          h("span", { class: "switch" }, monthly, h("span", {})))),
+          h("span", { class: "switch" }, monthly, h("span", {}))),
+        h("label", { class: "row" }, h("span", { class: "main" }, h("div", {}, `📢 ${T("news")}`),
+          h("div", { class: "sub" }, T("news_sub"))),
+          h("span", { class: "switch" }, news, h("span", {})))),
       h("h2", {}, T("categories")),
       categoryBox,
       h("h2", {}, T("recurring")),

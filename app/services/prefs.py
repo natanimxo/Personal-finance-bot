@@ -128,3 +128,16 @@ def reset_setup(user_id: int):
     with get_conn() as conn:
         conn.execute("UPDATE user_prefs SET language = NULL, currency = NULL, timezone = NULL, welcome_pending = 0 "
                      "WHERE user_id = ?", (user_id,))
+
+
+def news_enabled(user_id: int) -> bool:
+    """"News & offers": whether the admin's broadcasts reach this user (on by default)."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT news FROM user_prefs WHERE user_id = ?", (user_id,)).fetchone()
+    return bool(row["news"]) if row else True
+
+
+def set_news(user_id: int, on: bool):
+    with get_conn() as conn:
+        conn.execute("INSERT INTO user_prefs (user_id, news) VALUES (?, ?) "
+                     "ON CONFLICT(user_id) DO UPDATE SET news = excluded.news", (user_id, int(on)))

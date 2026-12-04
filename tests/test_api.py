@@ -103,12 +103,12 @@ def test_me(server):
     body = server.get("/api/me", headers=auth()).json()
     assert body["user"]["id"] == UID
     assert body["settings"] == {"currency": "KES", "timezone": "Africa/Nairobi", "recap_enabled": True,
-                                "monthly_recap_enabled": True, "onboarded": True}
+                                "monthly_recap_enabled": True, "onboarded": True, "news_enabled": True}
     assert "USD" in body["currencies"] and "EUR" in body["currencies"]
     # A new user has no currency or timezone yet, and starts with Cash, Bank, Card, Mobile Wallet.
     new = server.get("/api/me", headers=auth(OTHER)).json()
     assert new["settings"] == {"currency": None, "timezone": None, "recap_enabled": True,
-                               "monthly_recap_enabled": True, "onboarded": False}
+                               "monthly_recap_enabled": True, "onboarded": False, "news_enabled": True}
     assert [(a["account"], a["label"]) for a in new["accounts"]] == [
         ("cash", "💵 Cash"), ("bank", "🏦 Bank"), ("card", "💳 Card"), ("mobile_money", "📱 Mobile Wallet")]
     assert body["default_account"] is None
@@ -212,7 +212,7 @@ def test_budgets_set_and_remove(server):
 def test_settings(server):
     r = server.put("/api/settings", headers=auth(), json={"currency": "etb", "recap_enabled": False})
     assert r.json()["settings"] == {"currency": "ETB", "timezone": "Africa/Nairobi", "recap_enabled": False,
-                                    "monthly_recap_enabled": True, "onboarded": True}
+                                    "monthly_recap_enabled": True, "onboarded": True, "news_enabled": True}
     assert server.get("/api/me", headers=auth()).json()["settings"]["currency"] == "ETB"
     assert server.put("/api/settings", headers=auth(), json={"currency": "birr"}).status_code == 422
     r = server.put("/api/settings", headers=auth(), json={"timezone": "America/New_York"})

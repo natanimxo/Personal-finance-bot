@@ -642,6 +642,8 @@ async def restore_upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = bytes(await (await doc.get_file()).download_as_bytearray())
     try:
         result = await db_call(restore_live, data)
+        from app.services import broadcasts
+        await db_call(broadcasts.cancel_all)   # an older database must not send anything again
     except ValueError as e:
         await update.message.reply_text(t("admin.restore_failed", error=esc(e)))
         return
