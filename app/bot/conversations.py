@@ -106,6 +106,7 @@ def register_handlers(app, flow_timeout: int = FLOW_TIMEOUT):
     app.add_handler(CommandHandler("help", h.help_view))
     app.add_handler(CommandHandler("recap_now", h.recap_now))
     app.add_handler(CommandHandler("backup_now", h.backup_now))
+    app.add_handler(CommandHandler("reset_me", h.reset_me))
     from app.bot import announce
     app.add_handler(CommandHandler("announce_languages", announce.announce_command))
     app.add_handler(CallbackQueryHandler(announce.announce_send, pattern=r"^announce:send$"))

@@ -1,15 +1,17 @@
-"""First start: every new user picks their language, currency and timezone before anything else.
+"""First start, in this order:
 
-There is no app-wide currency or timezone, so until a user has both, every
-update they send (after they've joined the channel) is answered with the next
-setup question instead. The same timezone picker is reused from ⚙️ Settings.
+    1. language: a button per language (always asked), Telegram's own listed first
+    2. currency: a button per common currency, or ✏️ Other and a typed code
+    3. timezone: 📍 share location, a region then a city, or a typed city / UTC+3
+    4. the channel join screen, only if the gate is on, in the chosen language
+    5. the welcome, with the Open App button
 
-    1/3 language: a button per language, Telegram's own highlighted
-    2/3 currency: a button per common currency, or ✏️ Other and a typed code
-    3/3 timezone: 📍 share location, a region then a city, or a typed city / UTC+3
+Until currency and timezone are set, every update a user sends is answered with
+the next question; the channel gate doesn't apply to those. The same timezone
+picker is reused from ⚙️ Settings.
 
-The questions are buttons, so the answers come in as callbacks (ob:… for the
-currency, tz:… for the timezone). Typed answers and a shared location are only
+The questions are buttons, so the answers come in as callbacks (ob:… for language
+and currency, tz:… for the timezone). Typed answers and a shared location are only
 taken while a question is open (user_data["setup"]). If the bot restarts in the
 middle, the next message simply asks the missing question again.
 """
@@ -30,7 +32,7 @@ from app.strings import t
 
 logger = logging.getLogger(__name__)
 
-ADMIN_COMMANDS = ("/recap_now", "/backup_now", "/gate_")
+ADMIN_COMMANDS = ("/recap_now", "/backup_now", "/gate_", "/announce_languages", "/reset_me")
 
 
 def _grid(buttons, per_row: int):
@@ -75,13 +77,19 @@ async def ask_timezone(context: ContextTypes.DEFAULT_TYPE, chat_id: int, mode: s
     await context.bot.send_message(chat_id=chat_id, text=t("onboard.pick_region"), reply_markup=regions_keyboard())
 
 
-async def ask_language(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
-    """The first question, with the language Telegram reports already highlighted."""
-    from app.bot.settings_ui import language_keyboard
+def language_keyboard(detected: str):
+    """All the languages, each in its own name with its flag; Telegram's own comes first."""
+    codes = sorted(i18n.CODES, key=lambda code: code != detected)
+    buttons = [InlineKeyboardButton(f"{i18n.FLAGS[code]} {i18n.NAMES[code]}", callback_data=f"ob:lang:{code}")
+               for code in codes]
+    return InlineKeyboardMarkup(_grid(buttons, 2))
 
+
+async def ask_language(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
+    """The first question. Its prompt is English; the detected language is listed first."""
     context.user_data["setup"] = {"mode": "onboard", "step": "language"}
-    await context.bot.send_message(chat_id=chat_id, text=t("onboard.language"),
-                                   reply_markup=language_keyboard("ob:lang", i18n.current()))
+    await context.bot.send_message(chat_id=chat_id, text=t("onboard.language", lang="en"),
+                                   reply_markup=language_keyboard(i18n.current()))
 
 
 async def _language_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE, code: str):
@@ -93,20 +101,15 @@ async def _language_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE, c
     context.user_data.pop("setup", None)
     await update.callback_query.edit_message_text(t("lang.set", name=i18n.NAMES[code]))
     await apply_menu_button(context.bot, update.effective_chat.id)
-    p = await db_call(prefs.get_prefs, user_id)
-    if p["onboarded"]:
-        return
-    await begin(context, update.effective_chat.id, p, user_id)
+    await begin(context, update.effective_chat.id, user_id)
 
 
-async def begin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, p: dict, user_id: int):
-    """Ask whichever of the three is still missing."""
-    if not p["currency"] and not await db_call(prefs.chosen_language, user_id):
-        await ask_language(context, chat_id)
-    elif not p["currency"]:
-        await ask_currency(context, chat_id)
-    else:
-        await ask_timezone(context, chat_id)
+async def begin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int):
+    """Ask the next setup question (nothing for a user who has finished)."""
+    ask = {"language": ask_language, "currency": ask_currency, "timezone": ask_timezone}.get(
+        await db_call(prefs.setup_step, user_id))
+    if ask:
+        await ask(context, chat_id)
 
 
 # --- answers -------------------------------------------------------------------------------
@@ -119,7 +122,7 @@ async def _currency_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE, c
     else:
         await update.effective_message.reply_text(done)
     if p["timezone"]:
-        await _finish(update, context, p)
+        await _finish(update, context)
     else:
         await ask_timezone(context, update.effective_chat.id)
 
@@ -155,22 +158,41 @@ async def _timezone_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE, z
         return
     if not query:
         await update.effective_message.reply_text(done)
-    await _finish(update, context, p)
+    await _finish(update, context)
 
 
-async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE, p: dict):
-    from app.bot.handlers import send_welcome
+async def _finish(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """The three answers are in: the join screen if the gate wants it, else the welcome."""
+    from app.bot.membership import is_subscribed, send_gate
 
     context.user_data.pop("setup", None)
-    await db_call(accounts.ensure_accounts, update.effective_user.id)
-    await context.bot.send_message(chat_id=update.effective_chat.id, text=t("onboard.done"))
-    await send_welcome(context.bot, update.effective_chat.id)
+    user_id = update.effective_user.id
+    await db_call(accounts.ensure_accounts, user_id)
+    await db_call(prefs.set_welcome_pending, user_id, True)
+    if await is_subscribed(context, user_id, live=True):
+        await welcome(context, update.effective_chat.id, user_id)
+    else:
+        await send_gate(update)
+
+
+async def welcome(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int):
+    """The end of the first setup."""
+    from app.bot.handlers import send_welcome
+
+    await db_call(prefs.set_welcome_pending, user_id, False)
+    await context.bot.send_message(chat_id=chat_id, text=t("onboard.done"))
+    await send_welcome(context.bot, chat_id)
 
 
 async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data
     await query.answer()
+    # A button from an old message must not jump ahead of the order.
+    step = await db_call(prefs.setup_step, update.effective_user.id)
+    if (step == "language" and not data.startswith("ob:lang:")) or (step == "currency" and data.startswith("tz:")):
+        await begin(context, update.effective_chat.id, update.effective_user.id)
+        return
     if data.startswith("ob:lang:"):
         code = data.split(":", 2)[2]
         if i18n.supported(code):
@@ -251,17 +273,12 @@ async def gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
     p = await db_call(prefs.get_prefs, user.id)
     if p["onboarded"]:
         return
-    if data == "recheck_sub":
-        return  # the channel gate's button; it starts the setup itself once they've joined
     from app.bot.handlers import is_admin
     if is_admin(update) and message and (message.document or (message.text or "").startswith(ADMIN_COMMANDS)):
         return  # an admin can restore a backup or run admin commands before their own setup
-    from app.bot.membership import is_subscribed
-    if not await is_subscribed(context, user.id):
-        return  # the normal handlers show the "join the channel" message
     if query:
         await query.answer()
     if state and not message:
         raise ApplicationHandlerStop  # a stray tap while a question is open
-    await begin(context, chat.id, p, user.id)
+    await begin(context, chat.id, user.id)
     raise ApplicationHandlerStop

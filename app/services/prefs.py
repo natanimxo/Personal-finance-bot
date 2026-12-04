@@ -99,3 +99,32 @@ def set_prefs(user_id: int, currency: str = None, recap_enabled: bool = None,
             periods.set_zone(current["timezone"], user_id)
     current["onboarded"] = bool(current["currency"] and current["timezone"])
     return current
+
+
+def setup_step(user_id: int):
+    """The next setup question for a new user: "language", "currency", "timezone",
+    or None once currency and timezone are set (existing users are never asked)."""
+    p = get_prefs(user_id)
+    if p["onboarded"]:
+        return None
+    if not chosen_language(user_id):
+        return "language"
+    return "currency" if not p["currency"] else "timezone"
+
+
+def welcome_pending(user_id: int) -> bool:
+    with get_conn() as conn:
+        row = conn.execute("SELECT welcome_pending FROM user_prefs WHERE user_id = ?", (user_id,)).fetchone()
+    return bool(row and row["welcome_pending"])
+
+
+def set_welcome_pending(user_id: int, pending: bool):
+    with get_conn() as conn:
+        conn.execute("UPDATE user_prefs SET welcome_pending = ? WHERE user_id = ?", (int(pending), user_id))
+
+
+def reset_setup(user_id: int):
+    """Back to a brand-new user's setup. Only the setup answers: no entries, budgets or accounts."""
+    with get_conn() as conn:
+        conn.execute("UPDATE user_prefs SET language = NULL, currency = NULL, timezone = NULL, welcome_pending = 0 "
+                     "WHERE user_id = ?", (user_id,))

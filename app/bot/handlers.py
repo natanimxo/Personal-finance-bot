@@ -6,7 +6,7 @@ dynamic value (notes, labels, links) is passed through esc() first.
 import logging
 from datetime import datetime, timedelta
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReplyKeyboardRemove
 from telegram.ext import ContextTypes, ConversationHandler
 
 from app import config
@@ -46,7 +46,17 @@ def clear_pending(context: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 @require_subscription
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await db_call(prefs.set_welcome_pending, update.effective_user.id, False)
     await send_welcome(context.bot, update.effective_chat.id)
+
+
+async def reset_me(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin only: forget my own setup answers (not my data), to try the new-user flow."""
+    if not is_admin(update):
+        return
+    await db_call(prefs.reset_setup, update.effective_user.id)
+    context.user_data.clear()
+    await update.effective_message.reply_text(t("admin.reset_done"), reply_markup=ReplyKeyboardRemove())
 
 
 async def send_welcome(bot, chat_id: int):

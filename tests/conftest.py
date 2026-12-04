@@ -24,9 +24,11 @@ def fresh_db(tmp_path, monkeypatch):
 def reset_process_caches():
     """The membership cache and the known-active set live for the whole process;
     every test starts with both empty."""
+    from app import i18n
     from app.bot import membership
     from app.bot.errors import throttle
 
+    i18n.set_language(i18n.DEFAULT)   # a test that saves a language outside a task sets it for the process
     membership.membership_cache.clear()
     membership._known_active.clear()
     throttle.last, throttle.suppressed = None, 0
@@ -47,7 +49,7 @@ def gate_on_with_one_channel(request, monkeypatch):
     membership._alerted.clear()
     membership._link_checked.clear()
     membership._public_names.clear()
-    if request.module.__name__.endswith(("test_gate", "test_new_bot", "test_join_browser", "test_join_languages")):
+    if request.module.__name__.endswith(("test_gate", "test_new_bot", "test_join_browser", "test_join_languages", "test_new_user_flow")):
         return
     channel = gate.Channel(TEST_CHANNEL, 1, "Test Channel", "https://t.me/+testInvite")
     monkeypatch.setattr(gate, "is_on", lambda: True)

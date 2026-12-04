@@ -881,6 +881,51 @@
       h("p", { class: "hint center", style: "margin-top:24px" }, T("signed_in", { name: state.me.user.first_name || T("you") })));
   }
 
+  // ---------------------------------------------------------------- first-time setup
+  // The same order as in the chat: language, currency, timezone, then (from the
+  // server) the join screen if needed, then the welcome.
+  function showSetup(setup) {
+    tabs.hidden = true;
+    document.body.classList.add("no-tabs");
+    setMainButton(null);
+    setBackButton(null);
+    const save = async (body) => {
+      try { await api("/api/settings", { method: "PUT", body }); haptic("success"); await boot(); }
+      catch (err) { haptic("error"); toast(err.message); }
+    };
+    const page = (title, ...rest) => screen.replaceChildren(h("div", { class: "state setup" }, h("h1", {}, title), ...rest));
+    if (setup.step === "language") {
+      page(setup.prompt, setup.languages.map((l) => h("p", {},
+        h("button", { class: "btn secondary wide", "data-lang": l.code, onclick: () => save({ language: l.code }) }, l.label))));
+    } else if (setup.step === "currency") {
+      const other = h("input", { class: "input", maxlength: 3, "aria-label": T("currency"), placeholder: "USD" });
+      page(T("currency"), h("p", {}, T("pick_currency_start")),
+        h("div", { class: "setup-grid" }, (state.me.currencies || []).map((c) =>
+          h("button", { class: "btn secondary", "data-currency": c, onclick: () => save({ currency: c }) }, c))),
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (other.value.trim()) save({ currency: other.value.trim().toUpperCase() }); } },
+          other, h("button", { class: "btn", type: "submit" }, T("save"))));
+    } else {
+      const current = phoneZone() || "UTC";
+      const zone = h("select", { class: "input", "aria-label": T("timezone") },
+        allZones(current).map((z) => h("option", { value: z, selected: z === current }, z.replace(/_/g, " "))));
+      page(T("timezone"), h("p", {}, T("timezone_sub")), h("p", {}, zone),
+        h("button", { class: "btn wide", "data-save": "timezone", onclick: () => save({ timezone: zone.value }) }, T("save")));
+    }
+  }
+
+  function showWelcome(welcome) {
+    tabs.hidden = true;
+    setMainButton(null);
+    screen.replaceChildren(h("div", { class: "state welcome" },
+      h("p", { style: "white-space:pre-line" }, welcome.text),
+      h("button", { class: "btn", onclick: async () => {
+        try { await api("/api/welcomed", { method: "POST" }); } catch (err) { return showError(err); }
+        tabs.hidden = false;
+        document.body.classList.remove("no-tabs");
+        go("home");
+      } }, welcome.button)));
+  }
+
   // ---------------------------------------------------------------- start
   // opts.recheck / opts.welcome: after "✅ I've joined", what to say if they still
   // aren't in the channel, or once they are (texts from the join screen).
@@ -897,17 +942,9 @@
       setLanguage(state.me);
       state.recheckNote = null;
       if (opts.welcome) toast(opts.welcome);
-      // First visit from the app: take the phone's own timezone (changeable in Settings).
-      if (!state.me.settings.timezone && phoneZone()) {
-        try { state.me.settings = (await api("/api/settings", { method: "PUT", body: { timezone: phoneZone() } })).settings; }
-        catch (_) { /* an unknown zone: the user picks one in Settings */ }
-      }
       state.currency = state.me.settings.currency || "";
-      if (!state.me.settings.currency) {
-        go("settings");
-        toast(T("pick_currency_start"));
-        return;
-      }
+      if (state.me.setup) return showSetup(state.me.setup);
+      if (state.me.welcome) return showWelcome(state.me.welcome);
       go("home");
     } catch (err) {
       showError(err);

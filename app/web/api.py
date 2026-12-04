@@ -1,4 +1,6 @@
 """JSON API for the Mini App. Every endpoint is scoped to the user proven by initData."""
+import html
+import re
 import logging
 from types import SimpleNamespace
 from typing import Optional, Union
@@ -30,6 +32,9 @@ class CurrentUser(SimpleNamespace):
     id: int
 
 
+SETUP_PATHS = ("/api/me", "/api/settings")
+
+
 async def current_user(request: Request, authorization: str = Header(default="")) -> CurrentUser:
     if config.DEMO_MODE:   # local promo demo: always the one demo user, no sign-in, no channel gate
         periods.set_zone(await db_call(periods.user_zone_name, config.DEMO_USER_ID), config.DEMO_USER_ID)
@@ -52,7 +57,9 @@ async def current_user(request: Request, authorization: str = Header(default="")
     from app.bot.membership import check_access, join_details
 
     i18n.set_language(await db_call(prefs.language_for, user_id, tg_user.get("language_code")))
-    allowed, pos = await check_access(bot, user_id)
+    # A new user answers language, currency and timezone first: the gate doesn't block those.
+    in_setup = request.url.path in SETUP_PATHS and not await db_call(prefs.is_onboarded, user_id)
+    allowed, pos = (True, None) if in_setup else await check_access(bot, user_id)
     if not allowed:
         raise HTTPException(403, detail={"error": "not_subscribed", "lang": i18n.current(),
                                          **await join_details(bot, user_id, pos)})
@@ -114,6 +121,27 @@ async def strings(lang: str = ""):
 
 
 # --- me / summary -------------------------------------------------------------
+async def setup_json(user_id: int) -> dict:
+    """"setup": the question a new user is on, or None. "welcome": their welcome, until seen."""
+    step = await db_call(prefs.setup_step, user_id)
+    out = {"setup": None, "welcome": None}
+    if step:
+        detected = i18n.current()
+        out["setup"] = {"step": step, "prompt": t("onboard.language", lang="en"),
+                        "languages": [{"code": c, "label": f"{i18n.FLAGS[c]} {i18n.NAMES[c]}"}
+                                      for c in sorted(i18n.CODES, key=lambda c: c != detected)]}
+    elif await db_call(prefs.welcome_pending, user_id):
+        out["welcome"] = {"text": html.unescape(re.sub(r"<[^>]+>", "", t("start.welcome"))),
+                          "button": t("start.open_app")}
+    return out
+
+
+@router.post("/welcomed")
+async def welcomed(user: CurrentUser = Depends(current_user)):
+    await db_call(prefs.set_welcome_pending, user.id, False)
+    return {"ok": True}
+
+
 @router.get("/me")
 async def me(user: CurrentUser = Depends(current_user)):
     settings = await db_call(prefs.get_prefs, user.id)
@@ -122,6 +150,7 @@ async def me(user: CurrentUser = Depends(current_user)):
         "user": {"id": user.id, "first_name": user.first_name, "username": user.username},
         "settings": settings,
         **language_json(i18n.current()),
+        **await setup_json(user.id),
         "currencies": catalog_json["currencies"],
         "types": catalog_json["types"],
         "categories": await db_call(categories.as_json, user.id),
@@ -434,7 +463,7 @@ class SettingsChange(BaseModel):
 
 @router.put("/settings")
 async def put_settings(body: SettingsChange, request: Request, user: CurrentUser = Depends(current_user)):
-    detected = i18n.current()
+    was_onboarded = await db_call(prefs.is_onboarded, user.id)
     try:
         if body.language is not None:
             await db_call(prefs.set_language, user.id, body.language)
@@ -449,7 +478,6 @@ async def put_settings(body: SettingsChange, request: Request, user: CurrentUser
     periods.set_zone(settings["timezone"], user.id)
     if settings["onboarded"]:
         await db_call(accounts.ensure_accounts, user.id)
-        # set up entirely in the app: keep the language they saw while doing it
-        if not await db_call(prefs.chosen_language, user.id):
-            await db_call(prefs.set_language, user.id, detected)
+        if not was_onboarded:   # setup finished in the app: the welcome follows
+            await db_call(prefs.set_welcome_pending, user.id, True)
     return {"settings": settings}

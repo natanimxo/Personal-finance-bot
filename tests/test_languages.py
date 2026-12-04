@@ -87,15 +87,14 @@ def test_default_names_are_translated_and_typed_names_never(fresh_db):
     assert dict(accounts.choices(UID))["cash"] == "💵 Cash"
 
 
-def test_a_new_user_gets_the_detected_language_marked_and_then_everything_in_it(db, monkeypatch):
+def test_a_new_user_gets_the_detected_language_first_and_then_everything_in_it(db, monkeypatch):
     monkeypatch.setitem(USER, "language_code", "es")
 
     async def scenario():
         async with Harness(setup=None) as h:
             out = await h.text("/start")
-            assert "¿Qué idioma prefieres?" in out.texts[0]
-            marked = [b["text"] for b in out.buttons() if "Español" in b["text"]]
-            assert marked and marked[0] != f"{i18n.FLAGS['es']} Español"   # highlighted
+            assert out.texts[0] == "🌐 Choose your language"
+            assert out.buttons()[0]["text"] == f"{i18n.FLAGS['es']} Español"   # Telegram's language first
             out = await h.tap("ob:lang:es")
             assert "¿Qué moneda usas?" in out.texts[-1]
             await h.tap("ob:cur:EUR")
